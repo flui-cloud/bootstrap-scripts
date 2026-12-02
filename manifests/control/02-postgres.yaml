@@ -82,7 +82,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: postgres
-          image: postgres:15-alpine
+          image: postgres:15-alpine@sha256:71280c83ff4f237f613c69f706729310e1ab65f70f6c06824bc53ba6b7480875
           args:
             - "-c"
             - "shared_buffers=256MB"

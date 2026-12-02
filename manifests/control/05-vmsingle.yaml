@@ -55,7 +55,7 @@ spec:
     spec:
       containers:
         - name: vmsingle
-          image: victoriametrics/victoria-metrics:v1.99.0
+          image: victoriametrics/victoria-metrics:v1.99.0@sha256:e3e18b05a2c056ac2daa0215b284f0583dcb47c8a0db2965a8eaf9f219535734
           args:
             - '-storageDataPath=/storage'
             - '-retentionPeriod=15d'

@@ -519,6 +519,30 @@ data:
               description: "Every application on it slows down. More replicas only help if another node has room for them."
               action: "flui scaling why"
 
+          # Written on the node by Flui's node status timer. A kernel or library
+          # update is installed but not running until the node reboots; Flui
+          # reboots inside the cluster's maintenance window, so a node waiting
+          # a week is one whose cluster has no window, or whose reboot failed.
+          - alert: FluiNodeRebootPending
+            expr: min_over_time(flui_node_reboot_required[7d]) == 1
+            for: 1h
+            labels:
+              severity: warning
+              flui_kind: node
+            annotations:
+              summary: "Node {{ $labels.instance }} has waited a week to reboot after an update"
+              description: "Installed security updates are not running until it reboots. Set a maintenance window on the cluster, or check why the last reboot round did not reach it."
+
+          - alert: FluiNodeSecurityUpdatesOff
+            expr: flui_node_security_updates_enabled == 0
+            for: 6h
+            labels:
+              severity: warning
+              flui_kind: node
+            annotations:
+              summary: "Security updates are off on node {{ $labels.instance }}"
+              description: "The operating system no longer installs security updates on its own. Flui turns them back on once a day; if this stays, the node is not taking Flui's maintenance."
+
           - alert: FluiNodeDown
             expr: up{job="node-exporter"} == 0
             for: 5m
@@ -676,7 +700,7 @@ spec:
     spec:
       containers:
         - name: vmalert
-          image: victoriametrics/vmalert:v1.99.0
+          image: victoriametrics/vmalert:v1.99.0@sha256:853413d9d3896f729988332fb042c91cd9eaf5f7cee3cf66af41317815878865
           args:
             - '-rule=/etc/vmalert/recording_rules.yml'
             - '-rule=/etc/vmalert/alerting_rules.yml'

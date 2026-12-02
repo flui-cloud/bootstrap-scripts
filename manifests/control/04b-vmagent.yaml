@@ -86,7 +86,7 @@ spec:
       serviceAccountName: vmagent
       containers:
         - name: vmagent
-          image: victoriametrics/vmagent:v1.99.0
+          image: victoriametrics/vmagent:v1.99.0@sha256:2d19ed380935cce03ed5e515232e2faaf7e149d48031445d3d9cf223f0db6099
           args:
             - '-promscrape.config=/etc/vmagent/vmagent.yaml'
             - '-remoteWrite.url=${REMOTE_WRITE_URL}'
