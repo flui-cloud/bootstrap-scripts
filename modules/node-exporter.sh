@@ -28,6 +28,8 @@ install_node_exporter() {
 
     # Create log directory for Node Exporter installation
     mkdir -p /var/log/flui/node-exporter
+    mkdir -p /var/lib/flui/node-exporter
+    chmod 755 /var/lib/flui/node-exporter
     local INSTALL_LOG="/var/log/flui/node-exporter/install.log"
 
     {
@@ -50,6 +52,17 @@ install_node_exporter() {
     else
         echo "✗ Failed to download Node Exporter from $url" >> "$INSTALL_LOG"
         error "Failed to download Node Exporter - check $INSTALL_LOG"
+    fi
+
+    local expected=""
+    case "${NODE_EXPORTER_VERSION}/${arch}" in
+        1.7.0/linux-amd64) expected="a550cd5c05f760b7934a2d0afad66d2e92e681482f5f57a917465b1fba3b02a6" ;;
+        1.7.0/linux-arm64) expected="e386c7b53bc130eaf5e74da28efc6b444857b77df8070537be52678aefd34d96" ;;
+    esac
+    if [ -z "$expected" ] || ! echo "${expected}  ${filename}.tar.gz" | sha256sum -c --quiet - >> "$INSTALL_LOG" 2>&1; then
+        echo "✗ Node Exporter archive failed its checksum" >> "$INSTALL_LOG"
+        rm -f "${filename}.tar.gz"
+        error "Node Exporter ${NODE_EXPORTER_VERSION} failed its checksum - check $INSTALL_LOG"
     fi
 
     if tar xzf "${filename}.tar.gz" 2>> "$INSTALL_LOG"; then
@@ -106,6 +119,7 @@ ExecStart=/usr/local/bin/node_exporter \
     --collector.time \
     --collector.uname \
     --collector.vmstat \
+    --collector.textfile.directory=/var/lib/flui/node-exporter \
     --web.listen-address=:9100 \
     --web.telemetry-path=/metrics
 

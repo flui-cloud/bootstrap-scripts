@@ -131,12 +131,18 @@ install_vector() {
     # here once turned a 4s download into 275s on a cluster whose firewall
     # allowed only IPv4 egress — the rest of the bootstrap never noticed,
     # because everything else already uses curl.
-    if curl -fsSL "https://packages.timber.io/vector/0.34.1/vector-0.34.1-${vtarget}.tar.gz" \
+    if curl -fsSL "https://github.com/vectordotdev/vector/releases/download/v0.34.1/vector-0.34.1-${vtarget}.tar.gz" \
         -o "vector-0.34.1-${vtarget}.tar.gz" 2>> "$INSTALL_LOG"; then
         echo "✓ Vector downloaded successfully" >> "$INSTALL_LOG"
     else
         echo "✗ Failed to download Vector" >> "$INSTALL_LOG"
         error "Failed to download Vector - check $INSTALL_LOG"
+    fi
+    local vsum="b0e0c22ac8cdcc773da0c1723bbe9e1572b490130933df5ada7d187174fe7149"
+    [ "$vtarget" = "aarch64-unknown-linux-musl" ] && vsum="364ac0219612a429c4bbc645d0bd62071e4580f391361975d3a8eb79e25e7482"
+    if ! echo "${vsum}  vector-0.34.1-${vtarget}.tar.gz" | sha256sum -c --quiet - >> "$INSTALL_LOG" 2>&1; then
+        rm -f "vector-0.34.1-${vtarget}.tar.gz"
+        error "Vector 0.34.1 failed its checksum - check $INSTALL_LOG"
     fi
 
     tar xzf "vector-0.34.1-${vtarget}.tar.gz" 2>> "$INSTALL_LOG"

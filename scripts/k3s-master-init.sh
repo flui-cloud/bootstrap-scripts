@@ -174,6 +174,16 @@ fi
 
 chmod +x /tmp/flui-modules/*.sh 2>/dev/null || true
 
+if ! curl -fsSL "$MODULES_BASE_URL/os-updates.sh" -o /tmp/flui-modules/os-updates.sh; then
+    warn "Failed to download os-updates.sh - security updates stay off until Flui turns them on"
+fi
+
+if ! curl -fsSL "$MODULES_BASE_URL/verified-download.sh" -o /tmp/flui-modules/verified-download.sh; then
+    error "Failed to download verified-download.sh, which checks what this node installs"
+fi
+# shellcheck source=../modules/verified-download.sh
+source /tmp/flui-modules/verified-download.sh
+
 log "Downloading diagnostic scripts..."
 if curl -fsSL "$SCRIPTS_BASE_URL/diagnose-monitoring.sh" -o /usr/local/bin/diagnose-monitoring.sh; then
     chmod +x /usr/local/bin/diagnose-monitoring.sh
@@ -228,7 +238,9 @@ if [[ -n "${SSH_CA_PRIVATE_KEY:-}" ]]; then
     SSH_CA_PRIVATE_KEY_B64=$(printf '%s' "${SSH_CA_PRIVATE_KEY}" | base64 -w 0)
 else
     export SSH_CA_PRIVATE_KEY_B64=""
-    warn "SSH_CA_PRIVATE_KEY not set — terminal SSH access will not work"
+    if [ "${DEPLOY_OBSERVABILITY_STACK:-false}" = "true" ]; then
+        warn "SSH_CA_PRIVATE_KEY not set — terminal SSH access will not work"
+    fi
 fi
 
 if ! /tmp/flui-init.sh; then
@@ -237,67 +249,6 @@ fi
 rm -f /tmp/flui-init.sh
 
 log "Flui.cloud base initialization completed successfully"
-
-# ============================================================
-# STEP 2: Install kubectl
-# ============================================================
-case "$(uname -m)" in aarch64 | arm64) KUBE_ARCH=arm64 ;; *) KUBE_ARCH=amd64 ;; esac
-log "Installing kubectl for cluster interaction (arch ${KUBE_ARCH})..."
-
-if ! command -v snap &> /dev/null; then
-    log "snap not available, installing kubectl via curl..."
-    KUBECTL_VERSION=$(curl -L -s https://dl.k8s.io/release/stable.txt)
-    curl -LO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${KUBE_ARCH}/kubectl"
-    chmod +x kubectl
-    mv kubectl /usr/local/bin/kubectl
-else
-    log "Installing kubectl via snap..."
-    snap install kubectl --classic 2>&1 | tee -a "$LOG_FILE" || {
-        warn "snap install failed, trying curl method..."
-        KUBECTL_VERSION=$(curl -L -s https://dl.k8s.io/release/stable.txt)
-        curl -LO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${KUBE_ARCH}/kubectl"
-        chmod +x kubectl
-        mv kubectl /usr/local/bin/kubectl
-    }
-
-    log "Waiting for snap to configure kubectl..."
-    sleep 3
-
-    RETRY_COUNT=0
-    MAX_RETRIES=10
-    until command -v kubectl &> /dev/null; do
-        if [ $RETRY_COUNT -ge $MAX_RETRIES ]; then
-            warn "kubectl not found in PATH after ${MAX_RETRIES} retries, trying curl method..."
-            KUBECTL_VERSION=$(curl -L -s https://dl.k8s.io/release/stable.txt)
-            curl -LO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${KUBE_ARCH}/kubectl"
-            chmod +x kubectl
-            mv kubectl /usr/local/bin/kubectl
-            break
-        fi
-        log "Waiting for kubectl to be available in PATH (attempt $((RETRY_COUNT + 1))/${MAX_RETRIES})..."
-        sleep 1
-        RETRY_COUNT=$((RETRY_COUNT + 1))
-    done
-fi
-
-log "Verifying kubectl installation..."
-if command -v kubectl &> /dev/null; then
-    log "kubectl found in PATH: $(which kubectl)"
-
-    set +e  # kubectl version may exit non-zero in some builds
-    KUBECTL_VERSION=$(kubectl version --client --short 2>/dev/null || kubectl version --client 2>&1 | head -1)
-    KUBECTL_EXIT_CODE=$?
-    set -e
-
-    if [ $KUBECTL_EXIT_CODE -eq 0 ]; then
-        log "✅ kubectl installed: $KUBECTL_VERSION"
-    else
-        warn "kubectl version check returned exit code $KUBECTL_EXIT_CODE, but kubectl is available"
-        log "✅ kubectl installed at $(which kubectl)"
-    fi
-else
-    error "kubectl installation failed - command not found"
-fi
 
 # ============================================================
 # Node-local storage for the flui-local StorageClass
@@ -636,13 +587,15 @@ log "Flannel backend: vxlan"
 log "TLS SAN: $PRIMARY_IP${PRIVATE_IP:+,$PRIVATE_IP}${FLUI_WG_ADDRESS:+,$FLUI_WG_ADDRESS}"
 
 K3S_INSTALL_LOG="/var/log/k3s-install.log"
-log "Downloading K3s installation script..."
+log "Downloading and verifying K3s $K3S_VERSION..."
+prepare_k3s_install || error "K3s $K3S_VERSION could not be downloaded and verified"
 
-curl -sfL https://get.k3s.io | \
+INSTALL_K3S_SKIP_DOWNLOAD=true \
   INSTALL_K3S_VERSION="$K3S_VERSION" \
-  sh -s - server \
+  sh /tmp/k3s-install.sh server \
   --token "$K3S_TOKEN" \
   --cluster-init \
+  --secrets-encryption \
   --disable servicelb \
   --node-name="$INSTANCE_NAME" \
   --flannel-backend=vxlan \
@@ -652,7 +605,7 @@ curl -sfL https://get.k3s.io | \
   $K3S_NODE_IP_FLAGS \
   $K3S_NODE_LABEL_FLAGS \
   $K3S_RESOLV_CONF_FLAG \
-  --write-kubeconfig-mode=644 2>&1 | tee "$K3S_INSTALL_LOG" || {
+  --write-kubeconfig-mode=600 2>&1 | tee "$K3S_INSTALL_LOG" || {
     log "K3s installation failed! See $K3S_INSTALL_LOG for details"
     log "Last 50 lines of installation log:"
     tail -50 "$K3S_INSTALL_LOG" | tee -a "$LOG_FILE"
@@ -1227,8 +1180,28 @@ log "=========================================="
 CERT_MANAGER_VERSION="${CERT_MANAGER_VERSION:-v1.17.1}"
 log "cert-manager version: $CERT_MANAGER_VERSION"
 
+# The manifest runs with cluster-admin rights, so it is checked before it is
+# applied and its images are fixed by digest. Another version needs its own
+# CERT_MANAGER_SHA256 and is applied with the images its manifest names.
+CERT_MANAGER_MANIFEST=/tmp/cert-manager.yaml
+if [ "$CERT_MANAGER_VERSION" = "v1.17.1" ]; then
+    CERT_MANAGER_SHA256="${CERT_MANAGER_SHA256:-2a20234f024044542581bad484c8a6e97b6e77b3930f9acf20fb4a0a24596363}"
+fi
 log "→ Applying cert-manager manifests..."
-if ! kubectl apply -f "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/cert-manager.yaml"; then
+CERT_MANAGER_READY=false
+if fetch_verified "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/cert-manager.yaml" \
+    "$CERT_MANAGER_MANIFEST" "${CERT_MANAGER_SHA256:-}"; then
+    if [ "$CERT_MANAGER_VERSION" = "v1.17.1" ]; then
+        sed -i \
+            -e 's#quay.io/jetstack/cert-manager-controller:v1.17.1#&@sha256:9339837eaaa7852509fa4c89c12543721d79d7facf57f29adec7c96fffe408d6#' \
+            -e 's#quay.io/jetstack/cert-manager-cainjector:v1.17.1#&@sha256:a8319ee78e94abb11c4fe0b35197a57848ae7eec6c526e369187dc57b2961116#' \
+            -e 's#quay.io/jetstack/cert-manager-webhook:v1.17.1#&@sha256:2933ec670a99524a6860f641ef3720289d784b0bef35bd0b74fc3eb093e71596#' \
+            -e 's#quay.io/jetstack/cert-manager-acmesolver:v1.17.1#&@sha256:a076f72f33a22dfd3a23727f1e1a069817819406b39e5b0fd9cb97d3338cb8d8#' \
+            "$CERT_MANAGER_MANIFEST"
+    fi
+    kubectl apply -f "$CERT_MANAGER_MANIFEST" && CERT_MANAGER_READY=true
+fi
+if [ "$CERT_MANAGER_READY" != true ]; then
     warn "Failed to apply cert-manager manifests - TLS certificate management will not be available"
 else
     # Pin ACME self-check resolvers to public DNS. The node's resolvers (often
@@ -1288,10 +1261,7 @@ else
         HETZNER_WEBHOOK_VERSION="${HETZNER_WEBHOOK_VERSION:-0.6.7}"
         log "cert-manager-webhook-hetzner version: $HETZNER_WEBHOOK_VERSION"
 
-        if ! command -v helm &>/dev/null; then
-            log "→ Installing Helm..."
-            curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
-        fi
+        install_helm_verified || warn "Helm could not be installed and verified"
 
         if helm repo list 2>/dev/null | grep -q hcloud; then
             helm repo update hcloud
@@ -1331,10 +1301,7 @@ else
         SCALEWAY_WEBHOOK_VERSION="${SCALEWAY_WEBHOOK_VERSION:-0.4.3}"
         log "scaleway-certmanager-webhook version: $SCALEWAY_WEBHOOK_VERSION"
 
-        if ! command -v helm &>/dev/null; then
-            log "→ Installing Helm..."
-            curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
-        fi
+        install_helm_verified || warn "Helm could not be installed and verified"
 
         if helm repo list 2>/dev/null | grep -q scaleway; then
             helm repo update scaleway
@@ -1900,6 +1867,13 @@ else
     fi
     record_install_values workload || warn "Recording the installed values failed"
     update_health "ready" "k3s-only" ""
+fi
+
+if [ -f /tmp/flui-modules/os-updates.sh ]; then
+    # shellcheck source=../modules/os-updates.sh
+    source /tmp/flui-modules/os-updates.sh
+    restore_os_updates || true
+    install_metadata_guard || true
 fi
 
 touch /var/log/k3s-master-ready

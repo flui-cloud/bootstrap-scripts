@@ -131,6 +131,16 @@ fi
 
 chmod +x /tmp/flui-modules/*.sh 2>/dev/null || true
 
+if ! curl -fsSL "$MODULES_BASE_URL/os-updates.sh" -o /tmp/flui-modules/os-updates.sh; then
+    warn "Failed to download os-updates.sh - security updates stay off until Flui turns them on"
+fi
+
+if ! curl -fsSL "$MODULES_BASE_URL/verified-download.sh" -o /tmp/flui-modules/verified-download.sh; then
+    error "Failed to download verified-download.sh, which checks what this node installs"
+fi
+# shellcheck source=../modules/verified-download.sh
+source /tmp/flui-modules/verified-download.sh
+
 # Download diagnostic scripts and install to /usr/local/bin/
 log "Downloading diagnostic scripts..."
 if curl -fsSL "$SCRIPTS_BASE_URL/diagnose-monitoring.sh" -o /usr/local/bin/diagnose-monitoring.sh; then
@@ -200,28 +210,6 @@ if [ -n "$OBSERVABILITY_CLUSTER_IP" ]; then
     fi
 fi
 
-# ============================================================
-# STEP 2: Install kubectl (non-fatal — workers don't need it to run the K3s agent)
-# ============================================================
-install_kubectl_via_curl() {
-    local v arch
-    case "$(uname -m)" in aarch64 | arm64) arch=arm64 ;; *) arch=amd64 ;; esac
-    v=$(curl -fsSL https://dl.k8s.io/release/stable.txt 2>/dev/null) || return 1
-    curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${v}/bin/linux/${arch}/kubectl" || return 1
-    chmod +x /usr/local/bin/kubectl
-}
-
-log "Installing kubectl for cluster interaction..."
-export PATH="$PATH:/snap/bin"
-hash -r 2>/dev/null || true
-
-if install_kubectl_via_curl; then
-    log "✅ kubectl installed at /usr/local/bin/kubectl"
-elif command -v snap &>/dev/null && snap install kubectl --classic >>"$LOG_FILE" 2>&1; then
-    log "✅ kubectl installed via snap"
-else
-    warn "kubectl installation failed — worker will run without kubectl. K3s agent install will continue."
-fi
 
 # ============================================================
 # Node-local storage for the flui-local StorageClass
@@ -578,17 +566,26 @@ else
     log "DNS resolver pinning skipped (PIN_HOST_DNS=false)"
 fi
 
+log "Downloading and verifying K3s $K3S_VERSION..."
+prepare_k3s_install || error "K3s $K3S_VERSION could not be downloaded and verified"
+
+# Every server of a cluster must agree on secret encryption at rest; Flui reads
+# it from a server already in the cluster.
+K3S_SECRETS_FLAG=""
+[ "${FLUI_SECRETS_ENCRYPTION:-false}" = "true" ] && K3S_SECRETS_FLAG="--secrets-encryption"
+
 if [ "$FLUI_K3S_ROLE" = server ]; then
   # The same server flags as the first server (k3s-master-init.sh), which K3s
   # requires to match, joining it instead of starting a new cluster. The
   # overlay address is a SAN from the first boot so Flui can reach this
   # server if the first one is lost.
   log "Installing K3s server, joining $K3S_URL..."
-  curl -sfL https://get.k3s.io | \
+  INSTALL_K3S_SKIP_DOWNLOAD=true \
     INSTALL_K3S_VERSION="$K3S_VERSION" \
-    sh -s - server \
+    sh /tmp/k3s-install.sh server \
     --server "$K3S_URL" \
     --token "$K3S_TOKEN" \
+    $K3S_SECRETS_FLAG \
     --disable servicelb \
     --node-name="$INSTANCE_NAME" \
     --flannel-backend=vxlan \
@@ -598,13 +595,13 @@ if [ "$FLUI_K3S_ROLE" = server ]; then
     $K3S_NODE_IP_FLAGS \
     $K3S_NODE_LABEL_FLAGS \
     $K3S_RESOLV_CONF_FLAG \
-    --write-kubeconfig-mode=644 || error "Failed to install K3s server"
+    --write-kubeconfig-mode=600 || error "Failed to install K3s server"
   K3S_SERVICE=k3s
 else
   log "Installing K3s agent..."
-  curl -sfL https://get.k3s.io | \
+  INSTALL_K3S_SKIP_DOWNLOAD=true \
     INSTALL_K3S_VERSION="$K3S_VERSION" \
-    sh -s - agent \
+    sh /tmp/k3s-install.sh agent \
     --server "$K3S_URL" \
     --token "$K3S_TOKEN" \
     --node-name="$INSTANCE_NAME" \
@@ -687,6 +684,13 @@ if kubectl get nodes &>/dev/null; then
     kubectl get nodes | tee -a "$LOG_FILE"
 else
     warn "kubectl connection test failed - you may need to manually configure kubeconfig"
+fi
+
+if [ -f /tmp/flui-modules/os-updates.sh ]; then
+    # shellcheck source=../modules/os-updates.sh
+    source /tmp/flui-modules/os-updates.sh
+    restore_os_updates || true
+    install_metadata_guard || true
 fi
 
 # Create marker file for success
