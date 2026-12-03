@@ -39,17 +39,22 @@ CONF
 }
 
 # Pods reach the provider's metadata service through the node, and it answers
-# with the node's user-data. Dropped on the forward path only, so the platform's
-# host-network pods are unaffected; a timer reasserts it after the network
-# plugin writes its own rules. Flui installs the same guard on existing nodes.
+# with the node's user-data. The whole link-local range is dropped, because the
+# address differs by provider (169.254.42.42 on Scaleway, 169.254.169.254 on most
+# others). Dropped in the raw table: kube-router's chain heads FORWARD and accepts
+# pods no policy selects, so a forward rule never sees them. Only the pod network
+# is matched, so the platform's host-network pods are unaffected; a timer
+# reasserts it. Flui installs the same guard on existing nodes.
 install_metadata_guard() {
     command -v iptables &>/dev/null || return 0
     mkdir -p /usr/local/lib/flui
     cat > /usr/local/lib/flui/metadata-guard.sh <<'SCRIPT'
 #!/bin/sh
 command -v iptables >/dev/null 2>&1 || exit 0
-iptables -C FORWARD -s 10.42.0.0/16 -d 169.254.169.254/32 -j DROP 2>/dev/null ||
-  iptables -I FORWARD 1 -s 10.42.0.0/16 -d 169.254.169.254/32 -j DROP
+iptables -D FORWARD -s 10.42.0.0/16 -d 169.254.169.254/32 -j DROP 2>/dev/null || true
+iptables -t raw -D PREROUTING -s 10.42.0.0/16 -d 169.254.169.254/32 -j DROP 2>/dev/null || true
+iptables -t raw -C PREROUTING -s 10.42.0.0/16 -d 169.254.0.0/16 -j DROP 2>/dev/null ||
+  iptables -t raw -I PREROUTING 1 -s 10.42.0.0/16 -d 169.254.0.0/16 -j DROP
 SCRIPT
     chmod 755 /usr/local/lib/flui/metadata-guard.sh
     cat > /etc/systemd/system/flui-metadata-guard.service <<'UNIT'
