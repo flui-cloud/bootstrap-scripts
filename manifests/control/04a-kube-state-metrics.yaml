@@ -168,7 +168,7 @@ spec:
       serviceAccountName: kube-state-metrics
       containers:
         - name: kube-state-metrics
-          image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.10.1@sha256:af8220f534938de121a694cb7314313a6195c9d494fc30bfa6885b08a276bb82
+          image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b
           args:
             - '--metric-labels-allowlist=pods=[app,app.kubernetes.io/name,app.kubernetes.io/managed-by,app.kubernetes.io/instance,flui-app-id],deployments=[app,app.kubernetes.io/name,app.kubernetes.io/managed-by,app.kubernetes.io/instance,flui-app-id],statefulsets=[app,app.kubernetes.io/name,app.kubernetes.io/managed-by,app.kubernetes.io/instance,flui-app-id],cronjobs=[app.kubernetes.io/name,flui-app-id,flui.cloud/scheduled-job]'
           ports:

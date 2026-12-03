@@ -700,7 +700,7 @@ spec:
     spec:
       containers:
         - name: vmalert
-          image: victoriametrics/vmalert:v1.99.0@sha256:853413d9d3896f729988332fb042c91cd9eaf5f7cee3cf66af41317815878865
+          image: victoriametrics/vmalert:v1.157.0@sha256:c550cfc345a1f3e130a3c78b3f5a910122448c66b3008d9a29eaa0559e9a23dd
           args:
             - '-rule=/etc/vmalert/recording_rules.yml'
             - '-rule=/etc/vmalert/alerting_rules.yml'

@@ -1177,26 +1177,26 @@ log "=========================================="
 log "Installing cert-manager"
 log "=========================================="
 
-CERT_MANAGER_VERSION="${CERT_MANAGER_VERSION:-v1.17.1}"
+CERT_MANAGER_VERSION="${CERT_MANAGER_VERSION:-v1.21.3}"
 log "cert-manager version: $CERT_MANAGER_VERSION"
 
 # The manifest runs with cluster-admin rights, so it is checked before it is
 # applied and its images are fixed by digest. Another version needs its own
 # CERT_MANAGER_SHA256 and is applied with the images its manifest names.
 CERT_MANAGER_MANIFEST=/tmp/cert-manager.yaml
-if [ "$CERT_MANAGER_VERSION" = "v1.17.1" ]; then
-    CERT_MANAGER_SHA256="${CERT_MANAGER_SHA256:-2a20234f024044542581bad484c8a6e97b6e77b3930f9acf20fb4a0a24596363}"
+if [ "$CERT_MANAGER_VERSION" = "v1.21.3" ]; then
+    CERT_MANAGER_SHA256="${CERT_MANAGER_SHA256:-c04a51295adda2b1a775146751f973e787190778c7f35180861d9678876e5c74}"
 fi
 log "→ Applying cert-manager manifests..."
 CERT_MANAGER_READY=false
 if fetch_verified "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/cert-manager.yaml" \
     "$CERT_MANAGER_MANIFEST" "${CERT_MANAGER_SHA256:-}"; then
-    if [ "$CERT_MANAGER_VERSION" = "v1.17.1" ]; then
+    if [ "$CERT_MANAGER_VERSION" = "v1.21.3" ]; then
         sed -i \
-            -e 's#quay.io/jetstack/cert-manager-controller:v1.17.1#&@sha256:9339837eaaa7852509fa4c89c12543721d79d7facf57f29adec7c96fffe408d6#' \
-            -e 's#quay.io/jetstack/cert-manager-cainjector:v1.17.1#&@sha256:a8319ee78e94abb11c4fe0b35197a57848ae7eec6c526e369187dc57b2961116#' \
-            -e 's#quay.io/jetstack/cert-manager-webhook:v1.17.1#&@sha256:2933ec670a99524a6860f641ef3720289d784b0bef35bd0b74fc3eb093e71596#' \
-            -e 's#quay.io/jetstack/cert-manager-acmesolver:v1.17.1#&@sha256:a076f72f33a22dfd3a23727f1e1a069817819406b39e5b0fd9cb97d3338cb8d8#' \
+            -e 's#quay.io/jetstack/cert-manager-controller:v1.21.3#&@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc#' \
+            -e 's#quay.io/jetstack/cert-manager-cainjector:v1.21.3#&@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f#' \
+            -e 's#quay.io/jetstack/cert-manager-webhook:v1.21.3#&@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458#' \
+            -e 's#quay.io/jetstack/cert-manager-acmesolver:v1.21.3#&@sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7#' \
             "$CERT_MANAGER_MANIFEST"
     fi
     kubectl apply -f "$CERT_MANAGER_MANIFEST" && CERT_MANAGER_READY=true

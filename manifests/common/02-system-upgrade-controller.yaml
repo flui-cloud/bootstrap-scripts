@@ -1,10 +1,10 @@
-# system-upgrade-controller v0.20.2 (rancher/system-upgrade-controller), the
+# system-upgrade-controller v0.21.1 (rancher/system-upgrade-controller), the
 # controller that upgrades K3s node by node from `upgrade.cattle.io/v1` Plans.
 # Flui writes the Plans (`flui-k3s-server`, `flui-k3s-agent`) when it upgrades a
 # cluster; with no Plan the controller does nothing.
 #
 # Upstream release assets `crd.yaml` and `system-upgrade-controller.yaml` of
-# v0.20.2, with three changes: the Flui provenance labels on every resource;
+# v0.21.1, with three changes: the Flui provenance labels on every resource;
 # the leader-election Lease rules moved from the ClusterRole into the
 # namespaced Role, since the controller only elects in its own namespace; and
 # the kubectl image the drain and cordon containers use pinned to the K3s minor
@@ -1391,7 +1391,7 @@ spec:
                       description: The last time this condition was updated.
                       type: string
                     message:
-                      description: Human-readable message indicating details about last transition
+                      description: Human-readable message indicating details about last transition.
                       type: string
                     reason:
                       description: The reason for the condition's last transition.
@@ -1400,7 +1400,7 @@ spec:
                       description: Status of the condition, one of True, False, Unknown.
                       type: string
                     type:
-                      description: Type of cluster condition.
+                      description: Type of plan condition.
                       type: string
                   required:
                   - status
@@ -1746,7 +1746,7 @@ spec:
         envFrom:
         - configMapRef:
             name: default-controller-env
-        image: rancher/system-upgrade-controller:v0.20.2@sha256:61b68d4372baf7ae90fb0f879feea1c082381a8b7547cc5ec85d393c497b11cb
+        image: rancher/system-upgrade-controller:v0.21.1@sha256:14636476f2801b9b6556dd4942f3e2371e8ac9e2b33986d5a59b742bc35f5152
         imagePullPolicy: IfNotPresent
         name: system-upgrade-controller
         securityContext:

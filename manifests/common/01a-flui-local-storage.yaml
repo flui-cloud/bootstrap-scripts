@@ -136,7 +136,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: flui-local-path-provisioner
-          image: rancher/local-path-provisioner:v0.0.35@sha256:34ff0847cc47ebf69656ba44a3de9324596d0036b66ffd323b21614dd8221530
+          image: rancher/local-path-provisioner:v0.0.38@sha256:fda898fc822433e0e6372c66eca1959c135d666a1677123782b6ce5364a2769c
           imagePullPolicy: IfNotPresent
           command:
             - local-path-provisioner
@@ -217,7 +217,7 @@ data:
           effect: NoSchedule
       containers:
         - name: helper-pod
-          image: busybox:1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+          image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
           imagePullPolicy: IfNotPresent
 ---
 apiVersion: storage.k8s.io/v1

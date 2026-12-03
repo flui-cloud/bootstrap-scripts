@@ -158,7 +158,7 @@ spec:
     spec:
       containers:
         - name: loki
-          image: grafana/loki:3.7.1@sha256:73e905b51a7f917f7a1075e4be68759df30226e03dcb3cd2213b989cc0dc8eb4
+          image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
           args:
             - -config.file=/etc/loki/loki.yaml
           env:

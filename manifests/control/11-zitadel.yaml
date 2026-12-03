@@ -129,7 +129,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: zitadel
-          image: ghcr.io/zitadel/zitadel:v4.15.0@sha256:cc9fb3b2788dcbd0dff93781a0323bbe491a4cec11e1caefd9a1ed31f7fdc145
+          image: ghcr.io/zitadel/zitadel:v4.21.0@sha256:07029b6b0690a089f4f518f6c0ef8a9b9ec30045a2514af139de4170e7b933c4
           # start-from-init: runs init + setup + start in a single command
           args:
             - start-from-init
