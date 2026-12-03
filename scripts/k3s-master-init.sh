@@ -1259,6 +1259,7 @@ else
         log "=========================================="
 
         HETZNER_WEBHOOK_VERSION="${HETZNER_WEBHOOK_VERSION:-0.6.7}"
+        HETZNER_WEBHOOK_IMAGE="${HETZNER_WEBHOOK_IMAGE:-docker.io/hetzner/cert-manager-webhook-hetzner:v0.6.7@sha256:ef3670526ec5c823320ff6d0794c3d307962116f37fcac8ec151ca2f8b2de638}"
         log "cert-manager-webhook-hetzner version: $HETZNER_WEBHOOK_VERSION"
 
         install_helm_verified || warn "Helm could not be installed and verified"
@@ -1274,6 +1275,8 @@ else
             hcloud/cert-manager-webhook-hetzner \
             --namespace cert-manager \
             --version "${HETZNER_WEBHOOK_VERSION}" \
+            --set image.repository="${HETZNER_WEBHOOK_IMAGE%%:*}" \
+            --set image.tag="${HETZNER_WEBHOOK_IMAGE#*:}" \
             --wait \
             --timeout 120s; then
 
@@ -1299,6 +1302,7 @@ else
         log "=========================================="
 
         SCALEWAY_WEBHOOK_VERSION="${SCALEWAY_WEBHOOK_VERSION:-0.4.3}"
+        SCALEWAY_WEBHOOK_IMAGE="${SCALEWAY_WEBHOOK_IMAGE:-docker.io/scaleway/cert-manager-webhook-scaleway:v0.1.3@sha256:6d94c970e710e742b7d7d81e0c069800a5e16cf6d7a298a7cb51136db40561bc}"
         log "scaleway-certmanager-webhook version: $SCALEWAY_WEBHOOK_VERSION"
 
         install_helm_verified || warn "Helm could not be installed and verified"
@@ -1314,6 +1318,8 @@ else
             scaleway/scaleway-certmanager-webhook \
             --namespace cert-manager \
             --version "${SCALEWAY_WEBHOOK_VERSION}" \
+            --set image.repository="${SCALEWAY_WEBHOOK_IMAGE%%:*}" \
+            --set image.tag="${SCALEWAY_WEBHOOK_IMAGE#*:}" \
             --wait \
             --timeout 120s; then
 
