@@ -36,10 +36,27 @@ cert_manager_minor() {
     echo "$1" | sed -nE 's/^v?1\.([0-9]+)\..*/\1/p'
 }
 
+# The kubectl K3s ships, the one of the server's own version. A master built
+# before Flui linked /usr/local/bin/kubectl may carry another one, or none.
+cm_kubectl() {
+    if command -v k3s >/dev/null 2>&1; then
+        k3s kubectl "$@"
+    else
+        kubectl "$@"
+    fi
+}
+
+# The installed version, empty when cert-manager is not installed. Fails when
+# it cannot be read: guessing "not installed" there would apply the target
+# straight over an older minor.
 cert_manager_running_version() {
-    kubectl -n cert-manager get deployment cert-manager \
-        -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null |
-        sed -nE 's/^[^@]*:(v[0-9]+\.[0-9]+\.[0-9]+)(@.*)?$/\1/p'
+    local image
+    if ! image=$(cm_kubectl -n cert-manager get deployment cert-manager \
+        -o jsonpath='{.spec.template.spec.containers[0].image}' 2>&1); then
+        echo "$image" | grep -q 'NotFound' && return 0
+        return 1
+    fi
+    echo "$image" | sed -nE 's/^[^@]*:(v[0-9]+\.[0-9]+\.[0-9]+)(@.*)?$/\1/p'
 }
 
 # The target's digests are written out, not read from CERT_MANAGER_PATH, so
@@ -93,7 +110,7 @@ apply_cert_manager_release() {
             "$manifest"
     fi
     cert_manager_add_resolver_args "$manifest"
-    if ! kubectl apply -f "$manifest"; then
+    if ! cm_kubectl apply -f "$manifest"; then
         warn "cert-manager ${version} could not be applied"
         rm -f "$manifest"
         return 1
@@ -102,7 +119,7 @@ apply_cert_manager_release() {
 
     local d failed=0
     for d in cert-manager cert-manager-webhook cert-manager-cainjector; do
-        if kubectl -n cert-manager rollout status "deployment/$d" --timeout=180s >/dev/null 2>&1; then
+        if cm_kubectl -n cert-manager rollout status "deployment/$d" --timeout=180s >/dev/null 2>&1; then
             log "✅ $d ${version} is ready"
         else
             warn "$d did not finish rolling out ${version} within 180s"
@@ -131,11 +148,17 @@ install_cert_manager() {
     fi
 
     local running target_minor running_minor
-    running=$(cert_manager_running_version || true)
+    if ! running=$(cert_manager_running_version); then
+        warn "The installed cert-manager could not be read, so nothing was applied"
+        return 1
+    fi
     target_minor=$(cert_manager_minor "$CERT_MANAGER_VERSION")
     running_minor=$(cert_manager_minor "$running")
     if [ -n "$running" ]; then
         log "cert-manager ${running} is installed"
+    elif cm_kubectl -n cert-manager get deployment cert-manager >/dev/null 2>&1; then
+        warn "The installed cert-manager runs an image whose version cannot be told, so nothing was applied"
+        return 1
     fi
     if [ -n "$running_minor" ] && [ -n "$target_minor" ]; then
         if [ "$running_minor" -gt "$target_minor" ]; then
@@ -155,7 +178,7 @@ install_cert_manager() {
 
     apply_cert_manager_release "$CERT_MANAGER_VERSION" "${CERT_MANAGER_SHA256:-}" || return $?
 
-    if kubectl -n cert-manager get deployment cert-manager -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q 'dns01-recursive-nameservers'; then
+    if cm_kubectl -n cert-manager get deployment cert-manager -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q 'dns01-recursive-nameservers'; then
         log "✅ ACME self-check resolvers pinned to ${ACME_SELFCHECK_NAMESERVERS}"
     else
         warn "The ACME self-check resolvers are not set — challenges will use the node's resolvers"
@@ -165,9 +188,9 @@ install_cert_manager() {
     # leaves behind what a newer manifest no longer names, and these still let
     # the controller create service account tokens.
     if [ "${target_minor:-0}" -ge 21 ]; then
-        kubectl -n cert-manager delete rolebinding cert-manager-cert-manager-tokenrequest --ignore-not-found
-        kubectl -n cert-manager delete rolebinding cert-manager-tokenrequest --ignore-not-found
-        kubectl -n cert-manager delete role cert-manager-tokenrequest --ignore-not-found
+        cm_kubectl -n cert-manager delete rolebinding cert-manager-cert-manager-tokenrequest --ignore-not-found
+        cm_kubectl -n cert-manager delete rolebinding cert-manager-tokenrequest --ignore-not-found
+        cm_kubectl -n cert-manager delete role cert-manager-tokenrequest --ignore-not-found
     fi
 
     log "✅ cert-manager installation completed"
