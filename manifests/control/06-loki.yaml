@@ -91,7 +91,72 @@ data:
       wal:
         replay_memory_ceiling: 256MB
 
+    # Only recording rules: their series go to vmsingle, and vmalert stays the
+    # one place alerts are raised.
+    ruler:
+      storage:
+        type: local
+        local:
+          directory: /etc/loki-rules
+      rule_path: /loki/ruler-scratch
+      ring:
+        kvstore:
+          store: inmemory
+      wal:
+        dir: /loki/ruler-wal
+      remote_write:
+        enabled: true
+        clients:
+          vmsingle:
+            url: http://vmsingle.flui-control.svc.cluster.local:8428/api/v1/write
+
     # Track cluster info via labels sent by Vector (server_id, cluster_id, etc.)
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-rules
+  namespace: flui-control
+  labels:
+    app: loki
+    app.kubernetes.io/name: loki
+    app.kubernetes.io/managed-by: flui-cloud
+    app.kubernetes.io/instance: loki
+    flui.cloud/managed: "true"
+    flui.cloud/scope: "app"
+    flui.cloud/owner-kind: "application"
+    flui.cloud/owner-id: "loki"
+    flui.cloud/app-slug: "loki"
+data:
+  # sshd lines from every node's journal, as Vector ships them. sshd-session is
+  # the name OpenSSH 9.8 and later log the authentication under.
+  node-access.yaml: |
+    groups:
+      - name: flui_node_access
+        interval: 1m
+        rules:
+          - record: flui:ssh_logins:5m
+            expr: |
+              sum by (cluster_id, cluster_name, hostname, user, source_ip, method, key_type) (
+                count_over_time(
+                  {source_type="journald", service=~"sshd|sshd-session"}
+                    |~ `Accepted \S+ for `
+                    | json message="message"
+                    | __error__=""
+                    | line_format "{{.message}}"
+                    | regexp `^Accepted (?P<method>\S+) for (?P<user>\S+) from (?P<source_ip>\S+) port \d+ ssh2(?:: (?P<key_type>\S+))?`
+                  [5m]
+                )
+              )
+          - record: flui:ssh_failed:10m
+            expr: |
+              sum by (cluster_id, cluster_name, hostname) (
+                count_over_time(
+                  {source_type="journald", service=~"sshd|sshd-session"}
+                    |~ `(Connection closed by|Disconnecting) (authenticating|invalid) user `
+                  [10m]
+                )
+              )
 ---
 apiVersion: v1
 kind: Service
@@ -169,6 +234,9 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /etc/loki
+            # "fake" is the tenant Loki answers as when auth_enabled is false.
+            - name: rules
+              mountPath: /etc/loki-rules/fake
             - name: storage
               mountPath: /loki
           resources:
@@ -182,5 +250,8 @@ spec:
         - name: config
           configMap:
             name: loki-config
+        - name: rules
+          configMap:
+            name: loki-rules
         - name: storage
           emptyDir: {}

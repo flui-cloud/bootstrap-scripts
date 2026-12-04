@@ -552,6 +552,40 @@ data:
             annotations:
               summary: "Node {{ $labels.instance }} is not reporting"
 
+      # Counted by Loki's ruler from the nodes' sshd lines (loki-rules in 06-loki.yaml).
+      - name: flui_node_access
+        interval: 30s
+        rules:
+          - alert: FluiNodeLoginWithoutCertificate
+            expr: |
+              label_replace(
+                max by (cluster_id, cluster_name, hostname, user, source_ip, method) (
+                  flui:ssh_logins:5m{key_type!~".+-CERT"}
+                ),
+                "instance", "$1", "hostname", "(.*)"
+              ) > 0
+            labels:
+              severity: critical
+              flui_kind: node
+            annotations:
+              summary: "{{ $labels.user }} signed in to {{ $labels.hostname }} without a Flui certificate"
+              description: "Flui reaches its nodes with short-lived certificates it signs. This sign-in used {{ $labels.method }} from {{ $labels.source_ip }}: a key or password on the server opens it outside Flui's access control. Find it and remove it."
+
+          # fail2ban bans an address after 3 failures in 10 minutes, so a count
+          # this high comes from many addresses at once.
+          - alert: FluiNodeLoginAttempts
+            expr: |
+              label_replace(
+                max by (cluster_id, cluster_name, hostname) (flui:ssh_failed:10m),
+                "instance", "$1", "hostname", "(.*)"
+              ) > 30
+            labels:
+              severity: warning
+              flui_kind: node
+            annotations:
+              summary: "{{ $value }} failed sign-ins to {{ $labels.hostname }} in 10 minutes"
+              description: "They come from many addresses at once. Allowing SSH only from known addresses in the cluster's host firewall stops them reaching the node."
+
       # cert-manager renews a certificate a third of its life before it ends,
       # so one still inside 14 days means renewal has been failing for weeks.
       # A certificate never issued reports 0 as its end: that is NotReady, not
