@@ -184,6 +184,13 @@ fi
 # shellcheck source=../modules/verified-download.sh
 source /tmp/flui-modules/verified-download.sh
 
+if curl -fsSL "$MODULES_BASE_URL/cert-manager.sh" -o /tmp/flui-modules/cert-manager.sh; then
+    # shellcheck source=../modules/cert-manager.sh
+    source /tmp/flui-modules/cert-manager.sh
+else
+    warn "Failed to download cert-manager.sh - TLS certificate management will not be available"
+fi
+
 log "Downloading diagnostic scripts..."
 if curl -fsSL "$SCRIPTS_BASE_URL/diagnose-monitoring.sh" -o /usr/local/bin/diagnose-monitoring.sh; then
     chmod +x /usr/local/bin/diagnose-monitoring.sh
@@ -1170,166 +1177,12 @@ else
 fi
 
 # ============================================================
-# STEP 11: Install cert-manager
+# STEP 11: Install cert-manager and its DNS-01 webhooks
 # ============================================================
-log ""
-log "=========================================="
-log "Installing cert-manager"
-log "=========================================="
-
-CERT_MANAGER_VERSION="${CERT_MANAGER_VERSION:-v1.21.3}"
-log "cert-manager version: $CERT_MANAGER_VERSION"
-
-# The manifest runs with cluster-admin rights, so it is checked before it is
-# applied and its images are fixed by digest. Another version needs its own
-# CERT_MANAGER_SHA256 and is applied with the images its manifest names.
-CERT_MANAGER_MANIFEST=/tmp/cert-manager.yaml
-if [ "$CERT_MANAGER_VERSION" = "v1.21.3" ]; then
-    CERT_MANAGER_SHA256="${CERT_MANAGER_SHA256:-c04a51295adda2b1a775146751f973e787190778c7f35180861d9678876e5c74}"
-fi
-log "→ Applying cert-manager manifests..."
-CERT_MANAGER_READY=false
-if fetch_verified "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/cert-manager.yaml" \
-    "$CERT_MANAGER_MANIFEST" "${CERT_MANAGER_SHA256:-}"; then
-    if [ "$CERT_MANAGER_VERSION" = "v1.21.3" ]; then
-        sed -i \
-            -e 's#quay.io/jetstack/cert-manager-controller:v1.21.3#&@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc#' \
-            -e 's#quay.io/jetstack/cert-manager-cainjector:v1.21.3#&@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f#' \
-            -e 's#quay.io/jetstack/cert-manager-webhook:v1.21.3#&@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458#' \
-            -e 's#quay.io/jetstack/cert-manager-acmesolver:v1.21.3#&@sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7#' \
-            "$CERT_MANAGER_MANIFEST"
-    fi
-    kubectl apply -f "$CERT_MANAGER_MANIFEST" && CERT_MANAGER_READY=true
-fi
-if [ "$CERT_MANAGER_READY" != true ]; then
-    warn "Failed to apply cert-manager manifests - TLS certificate management will not be available"
+if type install_certificate_stack &>/dev/null; then
+    install_certificate_stack || warn "cert-manager or a DNS-01 webhook is not fully installed - see the messages above"
 else
-    # Pin ACME self-check resolvers to public DNS. The node's resolvers (often
-    # the hosting provider's, especially on BYOS) can negative-cache a
-    # just-created record for the zone's SOA minimum (1h on Hetzner DNS) and
-    # stall every HTTP-01/DNS-01 challenge on freshly created endpoints.
-    ACME_SELFCHECK_NAMESERVERS="${ACME_SELFCHECK_NAMESERVERS:-1.1.1.1:53,8.8.8.8:53}"
-    if kubectl -n cert-manager get deployment cert-manager -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q 'dns01-recursive-nameservers'; then
-        log "ACME self-check resolvers already pinned — skipping"
-    elif kubectl -n cert-manager patch deployment cert-manager --type=json -p="[
-        {\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/args/-\",\"value\":\"--dns01-recursive-nameservers=${ACME_SELFCHECK_NAMESERVERS}\"},
-        {\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/args/-\",\"value\":\"--dns01-recursive-nameservers-only\"},
-        {\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/args/-\",\"value\":\"--acme-http01-solver-nameservers=${ACME_SELFCHECK_NAMESERVERS}\"}
-    ]"; then
-        log "✅ ACME self-check resolvers pinned to ${ACME_SELFCHECK_NAMESERVERS}"
-    else
-        warn "Failed to pin ACME self-check resolvers — challenges will use the node's resolvers"
-    fi
-
-    log "→ Waiting for cert-manager deployments to be available..."
-
-    CERT_MANAGER_TIMEOUT=120
-
-    if kubectl wait --for=condition=Available deployment/cert-manager -n cert-manager --timeout=${CERT_MANAGER_TIMEOUT}s 2>/dev/null; then
-        log "✅ cert-manager controller is ready"
-    else
-        warn "cert-manager controller did not become ready within ${CERT_MANAGER_TIMEOUT}s"
-    fi
-
-    if kubectl wait --for=condition=Available deployment/cert-manager-webhook -n cert-manager --timeout=${CERT_MANAGER_TIMEOUT}s 2>/dev/null; then
-        log "✅ cert-manager webhook is ready"
-    else
-        warn "cert-manager webhook did not become ready within ${CERT_MANAGER_TIMEOUT}s"
-    fi
-
-    if kubectl wait --for=condition=Available deployment/cert-manager-cainjector -n cert-manager --timeout=${CERT_MANAGER_TIMEOUT}s 2>/dev/null; then
-        log "✅ cert-manager CA injector is ready"
-    else
-        warn "cert-manager CA injector did not become ready within ${CERT_MANAGER_TIMEOUT}s"
-    fi
-
-    log "✅ cert-manager installation completed"
-
-    # ============================================================
-    # STEP 11b: Install cert-manager-webhook-hetzner
-    # ============================================================
-    # Installed with cert-manager regardless of CLOUD_PROVIDER: the webhook
-    # solves DNS-01 for zones hosted on Hetzner DNS, and the zone's DNS
-    # provider is independent of the compute provider (e.g. a BYOS or
-    # Scaleway cluster using a Hetzner-managed zone for wildcard certs).
-    if [ "${INSTALL_HETZNER_DNS_WEBHOOK:-true}" = "true" ]; then
-        log ""
-        log "=========================================="
-        log "Installing cert-manager-webhook-hetzner"
-        log "=========================================="
-
-        HETZNER_WEBHOOK_VERSION="${HETZNER_WEBHOOK_VERSION:-0.9.1}"
-        HETZNER_WEBHOOK_IMAGE="${HETZNER_WEBHOOK_IMAGE:-docker.io/hetzner/cert-manager-webhook-hetzner:v0.9.1@sha256:54e69f39a67ff7950ab84d08d14d4caa70f9a2b80834b993a416ef48f4b66359}"
-        log "cert-manager-webhook-hetzner version: $HETZNER_WEBHOOK_VERSION"
-
-        install_helm_verified || warn "Helm could not be installed and verified"
-
-        if helm repo list 2>/dev/null | grep -q hcloud; then
-            helm repo update hcloud
-        else
-            helm repo add hcloud https://charts.hetzner.cloud
-            helm repo update hcloud
-        fi
-
-        if helm upgrade --install cert-manager-webhook-hetzner \
-            hcloud/cert-manager-webhook-hetzner \
-            --namespace cert-manager \
-            --version "${HETZNER_WEBHOOK_VERSION}" \
-            --set image.repository="${HETZNER_WEBHOOK_IMAGE%%:*}" \
-            --set image.tag="${HETZNER_WEBHOOK_IMAGE#*:}" \
-            --wait \
-            --timeout 120s; then
-
-            log "✅ cert-manager-webhook-hetzner installed"
-        else
-            warn "cert-manager-webhook-hetzner installation failed — DNS-01 wildcard certificates will not work"
-        fi
-    else
-        log "Skipping cert-manager-webhook-hetzner (INSTALL_HETZNER_DNS_WEBHOOK=false)"
-    fi
-
-    # ============================================================
-    # STEP 11c: Install scaleway-certmanager-webhook
-    # ============================================================
-    # A cluster can hold zones from several DNS providers at once, and the
-    # wildcard ClusterIssuer carries one dns01 solver per provider. Each solver
-    # needs its own webhook API group installed (acme.scaleway.com here), or
-    # its challenges stall.
-    if [ "${INSTALL_SCALEWAY_DNS_WEBHOOK:-true}" = "true" ]; then
-        log ""
-        log "=========================================="
-        log "Installing scaleway-certmanager-webhook"
-        log "=========================================="
-
-        SCALEWAY_WEBHOOK_VERSION="${SCALEWAY_WEBHOOK_VERSION:-0.4.3}"
-        SCALEWAY_WEBHOOK_IMAGE="${SCALEWAY_WEBHOOK_IMAGE:-docker.io/scaleway/cert-manager-webhook-scaleway:v0.1.3@sha256:6d94c970e710e742b7d7d81e0c069800a5e16cf6d7a298a7cb51136db40561bc}"
-        log "scaleway-certmanager-webhook version: $SCALEWAY_WEBHOOK_VERSION"
-
-        install_helm_verified || warn "Helm could not be installed and verified"
-
-        if helm repo list 2>/dev/null | grep -q scaleway; then
-            helm repo update scaleway
-        else
-            helm repo add scaleway https://helm.scw.cloud/
-            helm repo update scaleway
-        fi
-
-        if helm upgrade --install scaleway-certmanager-webhook \
-            scaleway/scaleway-certmanager-webhook \
-            --namespace cert-manager \
-            --version "${SCALEWAY_WEBHOOK_VERSION}" \
-            --set image.repository="${SCALEWAY_WEBHOOK_IMAGE%%:*}" \
-            --set image.tag="${SCALEWAY_WEBHOOK_IMAGE#*:}" \
-            --wait \
-            --timeout 120s; then
-
-            log "✅ scaleway-certmanager-webhook installed"
-        else
-            warn "scaleway-certmanager-webhook installation failed — DNS-01 wildcard certificates for Scaleway-hosted zones will not work"
-        fi
-    else
-        log "Skipping scaleway-certmanager-webhook (INSTALL_SCALEWAY_DNS_WEBHOOK=false)"
-    fi
+    warn "cert-manager.sh is missing - TLS certificate management will not be available"
 fi
 
 # ============================================================
