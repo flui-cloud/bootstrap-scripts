@@ -1258,8 +1258,8 @@ else
         log "Installing cert-manager-webhook-hetzner"
         log "=========================================="
 
-        HETZNER_WEBHOOK_VERSION="${HETZNER_WEBHOOK_VERSION:-0.6.7}"
-        HETZNER_WEBHOOK_IMAGE="${HETZNER_WEBHOOK_IMAGE:-docker.io/hetzner/cert-manager-webhook-hetzner:v0.6.7@sha256:ef3670526ec5c823320ff6d0794c3d307962116f37fcac8ec151ca2f8b2de638}"
+        HETZNER_WEBHOOK_VERSION="${HETZNER_WEBHOOK_VERSION:-0.9.1}"
+        HETZNER_WEBHOOK_IMAGE="${HETZNER_WEBHOOK_IMAGE:-docker.io/hetzner/cert-manager-webhook-hetzner:v0.9.1@sha256:54e69f39a67ff7950ab84d08d14d4caa70f9a2b80834b993a416ef48f4b66359}"
         log "cert-manager-webhook-hetzner version: $HETZNER_WEBHOOK_VERSION"
 
         install_helm_verified || warn "Helm could not be installed and verified"
