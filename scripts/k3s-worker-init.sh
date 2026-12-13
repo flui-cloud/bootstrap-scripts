@@ -141,6 +141,13 @@ fi
 # shellcheck source=../modules/verified-download.sh
 source /tmp/flui-modules/verified-download.sh
 
+if curl -fsSL "$MODULES_BASE_URL/memory-protection.sh" -o /tmp/flui-modules/memory-protection.sh; then
+    # shellcheck source=../modules/memory-protection.sh
+    source /tmp/flui-modules/memory-protection.sh
+else
+    warn "Failed to download memory-protection.sh - K3s starts without memory kept for it, until Flui writes it"
+fi
+
 # Download diagnostic scripts and install to /usr/local/bin/
 log "Downloading diagnostic scripts..."
 if curl -fsSL "$SCRIPTS_BASE_URL/diagnose-monitoring.sh" -o /usr/local/bin/diagnose-monitoring.sh; then
@@ -574,6 +581,10 @@ prepare_k3s_install || error "K3s $K3S_VERSION could not be downloaded and verif
 K3S_SECRETS_FLAG=""
 [ "${FLUI_SECRETS_ENCRYPTION:-false}" = "true" ] && K3S_SECRETS_FLAG="--secrets-encryption"
 
+if declare -F flui_write_memory_protection >/dev/null; then
+  flui_write_memory_protection "$FLUI_K3S_ROLE"
+fi
+
 if [ "$FLUI_K3S_ROLE" = server ]; then
   # The same server flags as the first server (k3s-master-init.sh), which K3s
   # requires to match, joining it instead of starting a new cluster. The
@@ -626,6 +637,9 @@ until systemctl is-active --quiet "$K3S_SERVICE"; do
 done
 
 log "✅ K3s $FLUI_K3S_ROLE node is ready!"
+if declare -F flui_protect_k3s_memory >/dev/null; then
+  flui_protect_k3s_memory "$FLUI_K3S_ROLE" "$K3S_SERVICE"
+fi
 log "Node IP: $PRIMARY_IP"
 log "Joined to cluster at: $K3S_URL"
 

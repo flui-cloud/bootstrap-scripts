@@ -191,6 +191,13 @@ else
     warn "Failed to download cert-manager.sh - TLS certificate management will not be available"
 fi
 
+if curl -fsSL "$MODULES_BASE_URL/memory-protection.sh" -o /tmp/flui-modules/memory-protection.sh; then
+    # shellcheck source=../modules/memory-protection.sh
+    source /tmp/flui-modules/memory-protection.sh
+else
+    warn "Failed to download memory-protection.sh - K3s starts without memory kept for it, until Flui writes it"
+fi
+
 log "Downloading diagnostic scripts..."
 if curl -fsSL "$SCRIPTS_BASE_URL/diagnose-monitoring.sh" -o /usr/local/bin/diagnose-monitoring.sh; then
     chmod +x /usr/local/bin/diagnose-monitoring.sh
@@ -597,6 +604,10 @@ K3S_INSTALL_LOG="/var/log/k3s-install.log"
 log "Downloading and verifying K3s $K3S_VERSION..."
 prepare_k3s_install || error "K3s $K3S_VERSION could not be downloaded and verified"
 
+if declare -F flui_write_memory_protection >/dev/null; then
+  flui_write_memory_protection server
+fi
+
 INSTALL_K3S_SKIP_DOWNLOAD=true \
   INSTALL_K3S_VERSION="$K3S_VERSION" \
   sh /tmp/k3s-install.sh server \
@@ -658,6 +669,9 @@ until systemctl is-active --quiet k3s; do
 done
 
 log "✅ K3s service is active (took ${ELAPSED}s)"
+if declare -F flui_protect_k3s_memory >/dev/null; then
+  flui_protect_k3s_memory server k3s
+fi
 log "Service status:"
 (systemctl status k3s --no-pager | head -20 | tee -a "$LOG_FILE") || true
 

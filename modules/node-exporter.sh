@@ -28,8 +28,9 @@ install_node_exporter() {
 
     # Create log directory for Node Exporter installation
     mkdir -p /var/log/flui/node-exporter
-    mkdir -p /var/lib/flui/node-exporter
-    chmod 755 /var/lib/flui/node-exporter
+    # Outside /var/lib/flui: an own-server install makes that root-only, and node_exporter runs as its own user.
+    mkdir -p /var/lib/node-exporter/textfile
+    chmod 755 /var/lib/node-exporter /var/lib/node-exporter/textfile
     local INSTALL_LOG="/var/log/flui/node-exporter/install.log"
 
     {
@@ -119,7 +120,7 @@ ExecStart=/usr/local/bin/node_exporter \
     --collector.time \
     --collector.uname \
     --collector.vmstat \
-    --collector.textfile.directory=/var/lib/flui/node-exporter \
+    --collector.textfile.directory=/var/lib/node-exporter/textfile \
     --web.listen-address=:9100 \
     --web.telemetry-path=/metrics
 
