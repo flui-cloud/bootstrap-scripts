@@ -543,6 +543,24 @@ data:
               summary: "Security updates are off on node {{ $labels.instance }}"
               description: "The operating system no longer installs security updates on its own. Flui turns them back on once a day; if this stays, the node is not taking Flui's maintenance."
 
+          # Downloads that fail while others on the same node succeed: its
+          # network or name resolution drops requests. An image that does not
+          # exist fails every time and, alone, never meets the second half.
+          # kubelet_runtime_operations_total counts only the failed pulls, so the
+          # successful ones are read from the pull-duration histogram.
+          - alert: FluiNodeImagePullsFailing
+            expr: |
+              sum by (cluster_id, cluster_name, instance) (increase(kubelet_runtime_operations_errors_total{operation_type="pull_image"}[1h])) >= 5
+              and on (cluster_id, instance)
+              sum by (cluster_id, instance) (increase(kubelet_image_pull_duration_seconds_count[1h])) >= 1
+            for: 5m
+            labels:
+              severity: warning
+              flui_kind: node
+            annotations:
+              summary: "Image downloads keep failing on node {{ $labels.instance }}"
+              description: "{{ $value | humanize }} image downloads failed on it in the last hour while others succeeded, so its network or name resolution is dropping requests. Applications on it start late, and an install can run out of time waiting for its image. On a server of your own, ask the provider about packet loss."
+
           - alert: FluiNodeDown
             expr: up{job="node-exporter"} == 0
             for: 5m
