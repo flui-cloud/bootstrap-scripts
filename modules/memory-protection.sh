@@ -1,10 +1,10 @@
 #!/bin/bash
-# Memory kept for the system and K3s, and the point where pods start to be
-# evicted, worked out from this node's memory. Without it K3s exits when the
-# pods use their limits. The same functions are rendered by flui-core
-# (src/modules/node-maintenance/memory-protection.core.ts), which writes the
-# same file on nodes installed before this module and restarts K3s in the
-# maintenance window; keep the two identical, byte for byte.
+# Memory and threads kept for the system and K3s, and the point where pods
+# start to be evicted, worked out from this node's memory. Without it K3s
+# exits when the pods use their limits. The same functions are rendered by
+# flui-core (src/modules/node-maintenance/memory-protection.core.ts), which
+# writes the same file on nodes installed before this module and restarts K3s
+# in the maintenance window; keep the two identical, byte for byte.
 
 FLUI_MEMORY_PROTECTION_FILE=/etc/rancher/k3s/config.yaml.d/50-flui-memory.yaml
 
@@ -31,10 +31,10 @@ flui_memory_recipe() {
 }
 flui_memory_config() {
   flui_memory_recipe "$1" "$2"
-  echo '# Written by Flui: memory kept for the system and K3s, and where pods start to be evicted.'
+  echo '# Written by Flui: memory and threads kept for the system and K3s, and where pods start to be evicted.'
   echo 'kubelet-arg+:'
-  printf '  - "system-reserved=memory=%sMi"\n' "$system"
-  printf '  - "kube-reserved=memory=%sMi"\n' "$kube"
+  printf '  - "system-reserved=memory=%sMi,pid=2048"\n' "$system"
+  printf '  - "kube-reserved=memory=%sMi,pid=4096"\n' "$kube"
   printf '  - "eviction-hard=memory.available<%sMi,nodefs.available<5%%,imagefs.available<5%%"\n' "$hard"
   printf '  - "eviction-soft=memory.available<%sMi"\n' "$soft"
   echo '  - "eviction-soft-grace-period=memory.available=10s"'
