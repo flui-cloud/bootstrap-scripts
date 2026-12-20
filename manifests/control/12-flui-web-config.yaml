@@ -17,8 +17,8 @@ metadata:
 data:
   config.json: |
     {
-      "apiBaseUrl": "https://api.${FLUI_BASE_DOMAIN}",
-      "wsUrl": "wss://api.${FLUI_BASE_DOMAIN}",
+      "apiBaseUrl": "https://${FLUI_API_HOST}",
+      "wsUrl": "wss://${FLUI_API_HOST}",
       "authMode": "${AUTH_MODE}",
       "oidcIssuer": "${OIDC_ISSUER}",
       "oidcClientId": "${OIDC_AUDIENCE}",

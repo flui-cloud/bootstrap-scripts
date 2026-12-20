@@ -1239,9 +1239,19 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
         fi
     fi
     export FLUI_BASE_DOMAIN NIP_HOSTNAME_TOKEN
-    log "FLUI_BASE_DOMAIN: $FLUI_BASE_DOMAIN (api.$FLUI_BASE_DOMAIN, app.$FLUI_BASE_DOMAIN)"
+    FLUI_API_HOST="${FLUI_API_HOST:-api.${FLUI_BASE_DOMAIN}}"
+    FLUI_WEB_HOST="${FLUI_WEB_HOST:-app.${FLUI_BASE_DOMAIN}}"
+    FLUI_AUTH_HOST="${FLUI_AUTH_HOST:-${ZITADEL_DOMAIN:-auth.${FLUI_BASE_DOMAIN}}}"
+    # On nip.io the dashboard also answers on the bare base name; on a domain the
+    # bare name belongs to its owner, so the second match repeats the dashboard.
+    FLUI_WEB_APEX_HOST="${FLUI_WEB_APEX_HOST:-${FLUI_BASE_DOMAIN}}"
+    export FLUI_API_HOST FLUI_WEB_HOST FLUI_AUTH_HOST FLUI_WEB_APEX_HOST
+    FLUI_SYSTEM_TLS_ENABLED="${FLUI_SYSTEM_TLS_ENABLED:-${FLUI_NIP_IO_CERT_ENABLED:-}}"
+    FLUI_NIP_IO_CERT_ENABLED="$FLUI_SYSTEM_TLS_ENABLED"
+    export FLUI_SYSTEM_TLS_ENABLED FLUI_NIP_IO_CERT_ENABLED
+    log "FLUI_BASE_DOMAIN: $FLUI_BASE_DOMAIN (API $FLUI_API_HOST, dashboard $FLUI_WEB_HOST, auth $FLUI_AUTH_HOST)"
     if [ "$AUTH_MODE" = "oidc" ] && [ -z "$ZITADEL_DOMAIN" ]; then
-        ZITADEL_DOMAIN="auth.${FLUI_BASE_DOMAIN}"
+        ZITADEL_DOMAIN="$FLUI_AUTH_HOST"
         log "ZITADEL_DOMAIN not set, defaulting to: $ZITADEL_DOMAIN"
     fi
     # In-cluster Zitadel URL for JWKS avoids TLS validation on the sidecar path.
@@ -1354,6 +1364,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
             export OIDC_ISSUER OIDC_JWKS_URI OIDC_AUDIENCE
             export AUTH_MODE JWT_SECRET ADMIN_EMAIL ADMIN_PASSWORD CERTIFICATE_MODE
             export FLUI_BASE_DOMAIN NIP_HOSTNAME_TOKEN
+            export FLUI_API_HOST FLUI_WEB_HOST FLUI_AUTH_HOST FLUI_WEB_APEX_HOST
             export FLUI_IMAGE_REGISTRY="${FLUI_IMAGE_REGISTRY:-}"
             export FLUI_REGISTRY_STORAGE_BACKEND="${FLUI_REGISTRY_STORAGE_BACKEND:-}"
             export FLUI_BOOTSTRAP_NODE_PRIVATE_IP="${PRIVATE_IP:-}"
@@ -1392,6 +1403,10 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
                 -e "s/\${ADMIN_EMAIL}/$ADMIN_EMAIL/g" \
                 -e "s|\${ADMIN_PASSWORD}|$ADMIN_PASSWORD|g" \
                 -e "s/\${FLUI_BASE_DOMAIN}/$FLUI_BASE_DOMAIN/g" \
+                -e "s/\${FLUI_API_HOST}/$FLUI_API_HOST/g" \
+                -e "s/\${FLUI_WEB_HOST}/$FLUI_WEB_HOST/g" \
+                -e "s/\${FLUI_AUTH_HOST}/$FLUI_AUTH_HOST/g" \
+                -e "s/\${FLUI_WEB_APEX_HOST}/$FLUI_WEB_APEX_HOST/g" \
                 -e "s/\${NIP_HOSTNAME_TOKEN}/$NIP_HOSTNAME_TOKEN/g" \
                 -e "s/\${FLUI_IMAGE_REGISTRY}/${FLUI_IMAGE_REGISTRY:-}/g" \
                 -e "s/\${FLUI_REGISTRY_STORAGE_BACKEND}/${FLUI_REGISTRY_STORAGE_BACKEND:-}/g" \
@@ -1400,7 +1415,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
                 "/tmp/${manifest}.yaml" > "$MANIFEST_DIR/${manifest}.yaml"
         fi
 
-        if [ "${FLUI_NIP_IO_CERT_ENABLED:-}" = "true" ] && \
+        if [ "${FLUI_SYSTEM_TLS_ENABLED:-}" = "true" ] && \
            [[ "$manifest" == "09-flui-api" || "$manifest" == "10-flui-web" || "$manifest" == "11-zitadel" ]]; then
             sed -i 's|^  tls: {}$|  tls:\n    secretName: flui-system-tls|' "$MANIFEST_DIR/${manifest}.yaml"
             log "✓ Wired ${manifest} IngressRoute to flui-system-tls"
@@ -1428,10 +1443,10 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
         warn "Could not store the Alertmanager/Grafana credentials — alerts will not reach Flui and Grafana will not start"
     fi
 
-    # Async TLS certificate bootstrap (nip.io clusters only)
+    # Async TLS certificate bootstrap for the API, dashboard and auth names
     # Waits for cert-manager + Traefik + namespace, then applies the Certificate.
     # Runs in background so it doesn't block k3s init flow.
-    if [ "${FLUI_NIP_IO_CERT_ENABLED:-}" = "true" ]; then
+    if [ "${FLUI_SYSTEM_TLS_ENABLED:-}" = "true" ]; then
         log "→ Scheduling async system TLS certificate bootstrap..."
         if ! curl -fsSL "$MANIFESTS_BASE_URL/control/13-system-tls-cert.yaml" -o /tmp/13-system-tls-cert.yaml; then
             warn "Failed to download 13-system-tls-cert.yaml — TLS bootstrap skipped"
@@ -1442,7 +1457,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
             else
                 export ACME_SERVER_URL="https://acme-v02.api.letsencrypt.org/directory"
             fi
-            export ADMIN_EMAIL FLUI_BASE_DOMAIN
+            export ADMIN_EMAIL FLUI_BASE_DOMAIN FLUI_API_HOST FLUI_WEB_HOST FLUI_AUTH_HOST
             render_manifest /tmp/13-system-tls-cert.yaml /tmp/13-system-tls-cert.rendered.yaml
             (
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waiting for cert-manager CRDs..."
@@ -1488,6 +1503,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
                 MASTER_IP="$MASTER_IP" \
                     NIP_HOSTNAME_TOKEN="${NIP_HOSTNAME_TOKEN:-}" \
                     FLUI_BASE_DOMAIN="${FLUI_BASE_DOMAIN:-}" \
+                    FLUI_WEB_HOST="${FLUI_WEB_HOST:-}" \
                     ZITADEL_DOMAIN="${ZITADEL_DOMAIN:-}" \
                     /tmp/setup-zitadel-oidc.sh
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✅ OIDC provisioning complete"
@@ -1668,8 +1684,8 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
     log "PostgreSQL: postgres:5432 — cluster-internal (credentials in flui-system/flui-secrets)"
     log "Redis:      redis:6379 — cluster-internal (password in flui-system/flui-secrets)"
     log "Loki:       cluster-internal only"
-    log "Flui API:   https://api.$FLUI_BASE_DOMAIN"
-    log "Flui Web:   https://app.$FLUI_BASE_DOMAIN"
+    log "Flui API:   https://$FLUI_API_HOST"
+    log "Flui Web:   https://$FLUI_WEB_HOST"
     if [ "$AUTH_MODE" = "oidc" ]; then
         log "Zitadel:    https://$ZITADEL_DOMAIN (admin: $ZITADEL_ADMIN_EMAIL)"
     else
@@ -1754,7 +1770,7 @@ log "✅ Marker file created: /var/log/k3s-master-ready"
 
 log ""
 if [ -n "${FLUI_BASE_DOMAIN:-}" ]; then
-    log "Bootstrap complete. Readiness signal: https://app.$FLUI_BASE_DOMAIN/"
+    log "Bootstrap complete. Readiness signal: https://$FLUI_WEB_HOST/"
 else
     log "Bootstrap complete."
 fi

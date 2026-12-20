@@ -42,6 +42,6 @@ spec:
     name: letsencrypt-production
     kind: ClusterIssuer
   dnsNames:
-    - auth.${FLUI_BASE_DOMAIN}
-    - api.${FLUI_BASE_DOMAIN}
-    - app.${FLUI_BASE_DOMAIN}
+    - ${FLUI_AUTH_HOST}
+    - ${FLUI_API_HOST}
+    - ${FLUI_WEB_HOST}

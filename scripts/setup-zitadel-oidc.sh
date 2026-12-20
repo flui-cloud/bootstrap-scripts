@@ -48,6 +48,7 @@ if [ -z "${FLUI_BASE_DOMAIN:-}" ]; then
   fi
 fi
 ZITADEL_DOMAIN="${ZITADEL_DOMAIN:-auth.${FLUI_BASE_DOMAIN}}"
+FLUI_WEB_HOST="${FLUI_WEB_HOST:-app.${FLUI_BASE_DOMAIN}}"
 ZITADEL_SVC="http://$(kubectl get svc zitadel -n flui-system -o jsonpath='{.spec.clusterIP}'):8080"
 
 log "Master IP:        ${MASTER_IP}"
@@ -130,12 +131,12 @@ done
 # --- Step 5: Create / update Flui Web OIDC SPA app ---------------------------
 log "Ensuring Flui Web OIDC app..."
 WEB_REDIRECTS=$(jq -nc \
-  --arg main "https://app.${FLUI_BASE_DOMAIN}/auth/callback" \
+  --arg main "https://${FLUI_WEB_HOST}/auth/callback" \
   --arg dev  "http://localhost:4200/auth/callback" \
   '[$main, $dev]')
 WEB_POST_LOGOUT=$(jq -nc \
-  --arg main  "https://app.${FLUI_BASE_DOMAIN}" \
-  --arg mainl "https://app.${FLUI_BASE_DOMAIN}/login?loggedOut=true" \
+  --arg main  "https://${FLUI_WEB_HOST}" \
+  --arg mainl "https://${FLUI_WEB_HOST}/login?loggedOut=true" \
   --arg dev   "http://localhost:4200" \
   --arg devl  "http://localhost:4200/login?loggedOut=true" \
   '[$main, $mainl, $dev, $devl]')

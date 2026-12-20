@@ -38,7 +38,7 @@ spec:
     - web
     - websecure
   routes:
-    - match: Host(`app.${FLUI_BASE_DOMAIN}`) || Host(`${FLUI_BASE_DOMAIN}`)
+    - match: Host(`${FLUI_WEB_HOST}`) || Host(`${FLUI_WEB_APEX_HOST}`)
       kind: Rule
       priority: 90
       services:

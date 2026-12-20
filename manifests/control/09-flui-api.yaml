@@ -33,12 +33,14 @@ metadata:
     flui.cloud/app-kind: "SYSTEM"
     flui.cloud/owner-kind: "platform"
     flui.cloud/owner-id: "flui-core"
+  annotations:
+    flui.cloud/system-hosts: "base=${FLUI_BASE_DOMAIN} api=${FLUI_API_HOST} web=${FLUI_WEB_HOST} auth=${FLUI_AUTH_HOST} apex=${FLUI_WEB_APEX_HOST}"
 spec:
   entryPoints:
     - web
     - websecure
   routes:
-    - match: Host(`api.${FLUI_BASE_DOMAIN}`)
+    - match: Host(`${FLUI_API_HOST}`)
       kind: Rule
       priority: 100
       services:
@@ -47,7 +49,7 @@ spec:
     # Live updates reach a browser through one copy of the API: a long-polling
     # session is known only to the copy that opened it, so its requests keep
     # going back there. Everything else is spread across the copies freely.
-    - match: Host(`api.${FLUI_BASE_DOMAIN}`) && PathPrefix(`/socket.io/`)
+    - match: Host(`${FLUI_API_HOST}`) && PathPrefix(`/socket.io/`)
       kind: Rule
       priority: 110
       services:
