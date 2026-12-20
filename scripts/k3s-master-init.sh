@@ -54,6 +54,17 @@ log() {
     echo "[$(date +'%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
 }
 
+if [ "${DEPLOY_OBSERVABILITY_STACK:-false}" = "true" ]; then
+    FLUI_STEPS=7
+else
+    FLUI_STEPS=5
+fi
+
+# Read by `flui env create`, which shows these lines instead of the raw log.
+flui_step() {
+    echo "::flui-step:: $1/$FLUI_STEPS $2" | tee -a "$LOG_FILE"
+}
+
 warn() {
     echo "[$(date +'%Y-%m-%d %H:%M:%S')] WARNING: $1" | tee -a "$LOG_FILE"
 }
@@ -127,6 +138,8 @@ if [ -n "$OBSERVABILITY_CLUSTER_IP" ]; then
 fi
 
 update_health "initializing" "k3s" ""
+
+flui_step 1 "Preparing the server"
 
 # ============================================================
 # STEP 1: Run base Flui.cloud initialization
@@ -409,6 +422,8 @@ EOF
 prepare_flui_local_storage
 enable_flui_local_direct_io
 
+flui_step 2 "Preparing storage"
+
 # ============================================================
 # STEP 2.5: Prepare Flui shared storage Volume (pre-k3s)
 # ============================================================
@@ -536,6 +551,8 @@ if [ "$PIN_HOST_DNS" = "true" ]; then
 else
     log "DNS resolver pinning skipped (PIN_HOST_DNS=false)"
 fi
+
+flui_step 3 "Starting the cluster"
 
 # ============================================================
 # STEP 3: Install K3s Master
@@ -733,6 +750,8 @@ until kubectl get nodes | grep "$INSTANCE_NAME" | grep -q Ready; do
 done
 
 log "✅ K3s master node is Ready! (took ${ELAPSED}s)"
+
+flui_step 4 "Setting up storage and routing"
 
 # ============================================================
 # STEP 6.5: Configure NFS server + local-path-provisioner repoint
@@ -1190,6 +1209,8 @@ else
     warn "Failed to download common/02-system-upgrade-controller.yaml — K3s upgrades from Flui will need a manifest refresh first."
 fi
 
+flui_step 5 "Installing certificate management"
+
 # ============================================================
 # STEP 11: Install cert-manager and its DNS-01 webhooks
 # ============================================================
@@ -1203,6 +1224,7 @@ fi
 # STEP 12: Deploy Observability Stack (Conditional)
 # ============================================================
 if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
+    flui_step 6 "Installing the platform"
     log ""
     log "=========================================="
     log "Deploying Observability Stack"
@@ -1629,6 +1651,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
         warn "Traefik IngressRoute CRD not ready within 120s — IngressRoutes may be missing"
     fi
 
+    flui_step 7 "Waiting for the platform to start"
     log "→ Waiting for Flui API..."
     update_health "deploying" "flui-api" ""
     if kubectl wait --for=condition=ready pod -l app=flui-api -n flui-system --timeout=${COMPONENT_TIMEOUT}s 2>/dev/null; then
