@@ -1654,7 +1654,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
     flui_step 7 "Waiting for the platform to start"
     log "→ Waiting for Flui API..."
     update_health "deploying" "flui-api" ""
-    if kubectl wait --for=condition=ready pod -l app=flui-api -n flui-system --timeout=${COMPONENT_TIMEOUT}s 2>/dev/null; then
+    if kubectl rollout status deployment/flui-api -n flui-system --timeout=${COMPONENT_TIMEOUT}s >/dev/null 2>&1; then
         log "✅ Flui API is ready"
     else
         warn "Flui API did not become ready within ${COMPONENT_TIMEOUT}s (non-critical, image may not be available yet)"
@@ -1679,7 +1679,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
 
     log "→ Waiting for Flui Web..."
     update_health "deploying" "flui-web" ""
-    if kubectl wait --for=condition=ready pod -l app=flui-web -n flui-system --timeout=${COMPONENT_TIMEOUT}s 2>/dev/null; then
+    if kubectl rollout status deployment/flui-web -n flui-system --timeout=${COMPONENT_TIMEOUT}s >/dev/null 2>&1; then
         log "✅ Flui Web is ready"
     else
         warn "Flui Web did not become ready within ${COMPONENT_TIMEOUT}s (non-critical, image may not be available yet)"
