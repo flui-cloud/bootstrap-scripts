@@ -1798,6 +1798,8 @@ else
     log "Bootstrap complete."
 fi
 touch /var/log/flui-bootstrap-complete
+# Read by `flui env create`, which says the installation is ready only after it.
+echo "::flui-done::" | tee -a "$LOG_FILE"
 
 log ""
 log "=========================================="
