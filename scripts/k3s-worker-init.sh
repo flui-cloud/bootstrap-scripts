@@ -148,6 +148,15 @@ else
     warn "Failed to download memory-protection.sh - K3s starts without memory kept for it, until Flui writes it"
 fi
 
+if [ "${FLUI_SERVER_ISOLATION:-}" = "on" ]; then
+    if curl -fsSL "$MODULES_BASE_URL/server-isolation.sh" -o /tmp/flui-modules/server-isolation.sh; then
+        # shellcheck source=../modules/server-isolation.sh
+        source /tmp/flui-modules/server-isolation.sh
+    else
+        warn "Failed to download server-isolation.sh - the pods of this server reach each other over IPv6 until Flui writes the rule"
+    fi
+fi
+
 # Download diagnostic scripts and install to /usr/local/bin/
 log "Downloading diagnostic scripts..."
 if curl -fsSL "$SCRIPTS_BASE_URL/diagnose-monitoring.sh" -o /usr/local/bin/diagnose-monitoring.sh; then
@@ -580,6 +589,10 @@ prepare_k3s_install || error "K3s $K3S_VERSION could not be downloaded and verif
 # it from a server already in the cluster.
 K3S_SECRETS_FLAG=""
 [ "${FLUI_SECRETS_ENCRYPTION:-false}" = "true" ] && K3S_SECRETS_FLAG="--secrets-encryption"
+
+if declare -F flui_install_server_isolation >/dev/null; then
+  flui_install_server_isolation
+fi
 
 if declare -F flui_write_memory_protection >/dev/null; then
   flui_write_memory_protection "$FLUI_K3S_ROLE"

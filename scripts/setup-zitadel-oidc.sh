@@ -153,7 +153,7 @@ if [ -z "$WEB_APP_ID" ]; then
       redirectUris: $redirects,
       postLogoutRedirectUris: $logout,
       responseTypes: ["OIDC_RESPONSE_TYPE_CODE"],
-      grantTypes: ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE"],
+      grantTypes: ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"],
       appType: "OIDC_APP_TYPE_USER_AGENT",
       authMethodType: "OIDC_AUTH_METHOD_TYPE_NONE",
       accessTokenType: "OIDC_TOKEN_TYPE_JWT",
@@ -284,7 +284,8 @@ fi
 log "Disabling self-registration on the login page..."
 LOGIN_POLICY=$(zitadel_api "${ZITADEL_SVC}/management/v1/policies/login")
 IS_DEFAULT=$(echo "$LOGIN_POLICY" | jq -r '.policy.isDefault // false')
-ALLOW_REGISTER=$(echo "$LOGIN_POLICY" | jq -r '.policy.allowRegister // true')
+# The provider leaves a setting out when it is false.
+ALLOW_REGISTER=$(echo "$LOGIN_POLICY" | jq -r 'if .policy then .policy.allowRegister == true else true end')
 
 if [ "$ALLOW_REGISTER" = "false" ]; then
   ok "Self-registration already disabled"
@@ -297,7 +298,7 @@ else
   fi
   POLICY_RES=$(zitadel_api -X "$POLICY_METHOD" \
     "${ZITADEL_SVC}/management/v1/policies/login" -d "$POLICY_BODY")
-  VERIFY=$(zitadel_api "${ZITADEL_SVC}/management/v1/policies/login" | jq -r '.policy.allowRegister // true')
+  VERIFY=$(zitadel_api "${ZITADEL_SVC}/management/v1/policies/login" | jq -r 'if .policy then .policy.allowRegister == true else true end')
   if [ "$VERIFY" = "false" ]; then
     ok "Self-registration disabled (${POLICY_METHOD})"
   else
