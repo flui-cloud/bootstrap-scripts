@@ -61,6 +61,14 @@ spec:
               secure: true
               httpOnly: true
               sameSite: lax
+    # A phone or computer becomes the second step of a sign-in only on a page at
+    # the sign-in address itself: this one page there is the API's.
+    - match: Host(`${FLUI_AUTH_HOST}`) && PathPrefix(`/api/v1/device-setup`)
+      kind: Rule
+      priority: 120
+      services:
+        - name: flui-api
+          port: 3000
   tls: {}
 ---
 apiVersion: apps/v1
