@@ -82,6 +82,7 @@ These scripts are automatically downloaded and executed by Flui.cloud during inf
 The scripts expect various environment variables to be set (see individual scripts for details):
 - `INSTANCE_ID`, `INSTANCE_NAME`, `CLOUD_PROVIDER`
 - `CLUSTER_ID`, `CLUSTER_NAME`, `K3S_TOKEN`
+- `K3S_AGENT_TOKEN` (optional): the token workers join with, when it is not `K3S_TOKEN`
 - `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `GRAFANA_PASSWORD`
 - `ZITADEL_MASTER_KEY`
 
