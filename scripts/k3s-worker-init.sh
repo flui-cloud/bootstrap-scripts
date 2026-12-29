@@ -20,6 +20,10 @@ OBSERVABILITY_CLUSTER_IP="${OBSERVABILITY_CLUSTER_IP:-}"
 
 LOG_FILE="/var/log/k3s-worker-init.log"
 
+# For every download of the install, the modules' included: a dropped or stalled
+# transfer is tried again within seconds, and no download goes on for ever.
+export FLUI_FETCH_OPTS="--connect-timeout 10 --speed-limit 1000 --speed-time 20 --max-time 900 --retry 6 --retry-delay 3 --retry-max-time 240 --retry-all-errors"
+
 log() {
     echo "[$(date +'%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
 }
@@ -91,7 +95,7 @@ log "Running Flui.cloud base initialization..."
 SCRIPTS_BASE_URL="${SCRIPTS_BASE_URL:-https://raw.githubusercontent.com/flui-cloud/bootstrap-scripts/master/scripts}"
 log "Downloading flui-init.sh from $SCRIPTS_BASE_URL..."
 
-if ! curl -fsSL "$SCRIPTS_BASE_URL/flui-init.sh" -o /tmp/flui-init.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$SCRIPTS_BASE_URL/flui-init.sh" -o /tmp/flui-init.sh; then
     error "Failed to download flui-init.sh from $SCRIPTS_BASE_URL"
 fi
 
@@ -99,28 +103,29 @@ chmod +x /tmp/flui-init.sh
 
 # Download monitoring modules from GitHub
 log "Downloading monitoring modules..."
+rm -rf /tmp/flui-modules
 mkdir -p /tmp/flui-modules
 
 # Construct modules URL by replacing the last 'scripts' with 'modules'
 MODULES_BASE_URL="${SCRIPTS_BASE_URL%/scripts}/modules"
 log "Downloading from $MODULES_BASE_URL..."
 
-if ! curl -fsSL "$MODULES_BASE_URL/node-exporter.sh" -o /tmp/flui-modules/node-exporter.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/node-exporter.sh" -o /tmp/flui-modules/node-exporter.sh; then
     warn "Failed to download node-exporter.sh - monitoring may be disabled"
 fi
 
-if ! curl -fsSL "$MODULES_BASE_URL/vector.sh" -o /tmp/flui-modules/vector.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/vector.sh" -o /tmp/flui-modules/vector.sh; then
     warn "Failed to download vector.sh - monitoring may be disabled"
 fi
 
-if ! curl -fsSL "$MODULES_BASE_URL/monitoring.sh" -o /tmp/flui-modules/monitoring.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/monitoring.sh" -o /tmp/flui-modules/monitoring.sh; then
     warn "Failed to download monitoring.sh - monitoring may be disabled"
 fi
 
 # Fetched even when no overlay is configured: the module decides for itself
 # whether there is anything to do, and a node that silently lacks the file
 # would look identical to one where the overlay was deliberately off.
-if ! curl -fsSL "$MODULES_BASE_URL/wireguard.sh" -o /tmp/flui-modules/wireguard.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/wireguard.sh" -o /tmp/flui-modules/wireguard.sh; then
     if [ "${FLUI_WG_MODE:-overlay}" = "mesh" ]; then
         # This node's private network is the tunnel. Without the module there
         # is no network to install onto.
@@ -131,17 +136,17 @@ fi
 
 chmod +x /tmp/flui-modules/*.sh 2>/dev/null || true
 
-if ! curl -fsSL "$MODULES_BASE_URL/os-updates.sh" -o /tmp/flui-modules/os-updates.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/os-updates.sh" -o /tmp/flui-modules/os-updates.sh; then
     warn "Failed to download os-updates.sh - security updates stay off until Flui turns them on"
 fi
 
-if ! curl -fsSL "$MODULES_BASE_URL/verified-download.sh" -o /tmp/flui-modules/verified-download.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/verified-download.sh" -o /tmp/flui-modules/verified-download.sh; then
     error "Failed to download verified-download.sh, which checks what this node installs"
 fi
 # shellcheck source=../modules/verified-download.sh
 source /tmp/flui-modules/verified-download.sh
 
-if curl -fsSL "$MODULES_BASE_URL/memory-protection.sh" -o /tmp/flui-modules/memory-protection.sh; then
+if curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/memory-protection.sh" -o /tmp/flui-modules/memory-protection.sh; then
     # shellcheck source=../modules/memory-protection.sh
     source /tmp/flui-modules/memory-protection.sh
 else
@@ -149,7 +154,7 @@ else
 fi
 
 if [ "${FLUI_SERVER_ISOLATION:-}" = "on" ]; then
-    if curl -fsSL "$MODULES_BASE_URL/server-isolation.sh" -o /tmp/flui-modules/server-isolation.sh; then
+    if curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/server-isolation.sh" -o /tmp/flui-modules/server-isolation.sh; then
         # shellcheck source=../modules/server-isolation.sh
         source /tmp/flui-modules/server-isolation.sh
     else
@@ -159,14 +164,14 @@ fi
 
 # Download diagnostic scripts and install to /usr/local/bin/
 log "Downloading diagnostic scripts..."
-if curl -fsSL "$SCRIPTS_BASE_URL/diagnose-monitoring.sh" -o /usr/local/bin/diagnose-monitoring.sh; then
+if curl -fsSL $FLUI_FETCH_OPTS "$SCRIPTS_BASE_URL/diagnose-monitoring.sh" -o /usr/local/bin/diagnose-monitoring.sh; then
     chmod +x /usr/local/bin/diagnose-monitoring.sh
     log "✓ Installed diagnose-monitoring.sh to /usr/local/bin/"
 else
     warn "Failed to download diagnose-monitoring.sh - diagnostic tools may be limited"
 fi
 
-if curl -fsSL "$SCRIPTS_BASE_URL/check-control-cluster.sh" -o /usr/local/bin/check-control-cluster.sh; then
+if curl -fsSL $FLUI_FETCH_OPTS "$SCRIPTS_BASE_URL/check-control-cluster.sh" -o /usr/local/bin/check-control-cluster.sh; then
     chmod +x /usr/local/bin/check-control-cluster.sh
     log "✓ Installed check-control-cluster.sh to /usr/local/bin/"
 else
@@ -656,6 +661,14 @@ fi
 log "Node IP: $PRIMARY_IP"
 log "Joined to cluster at: $K3S_URL"
 
+if [ -f /tmp/flui-modules/os-updates.sh ]; then
+    # shellcheck source=../modules/os-updates.sh
+    source /tmp/flui-modules/os-updates.sh
+    restore_os_updates || true
+    install_metadata_guard || true
+fi
+rm -rf /tmp/flui-modules
+
 # ============================================================
 # STEP 4: Configure kubectl for cluster access
 # ============================================================
@@ -711,13 +724,6 @@ if kubectl get nodes &>/dev/null; then
     kubectl get nodes | tee -a "$LOG_FILE"
 else
     warn "kubectl connection test failed - you may need to manually configure kubeconfig"
-fi
-
-if [ -f /tmp/flui-modules/os-updates.sh ]; then
-    # shellcheck source=../modules/os-updates.sh
-    source /tmp/flui-modules/os-updates.sh
-    restore_os_updates || true
-    install_metadata_guard || true
 fi
 
 # Create marker file for success

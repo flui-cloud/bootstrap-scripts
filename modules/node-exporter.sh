@@ -48,7 +48,7 @@ install_node_exporter() {
     cd /tmp
     echo "Downloading from: $url" >> "$INSTALL_LOG"
 
-    if curl -fsSL "$url" -o "${filename}.tar.gz" 2>> "$INSTALL_LOG"; then
+    if curl -fsSL ${FLUI_FETCH_OPTS:-} "$url" -o "${filename}.tar.gz" 2>> "$INSTALL_LOG"; then
         echo "✓ Node Exporter downloaded successfully" >> "$INSTALL_LOG"
     else
         echo "✗ Failed to download Node Exporter from $url" >> "$INSTALL_LOG"

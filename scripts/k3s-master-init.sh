@@ -50,6 +50,10 @@ ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 LOG_FILE="/var/log/k3s-master-init.log"
 HEALTH_FILE="/var/log/observability-health.json"
 
+# For every download of the install, the modules' included: a dropped or stalled
+# transfer is tried again within seconds, and no download goes on for ever.
+export FLUI_FETCH_OPTS="--connect-timeout 10 --speed-limit 1000 --speed-time 20 --max-time 900 --retry 6 --retry-delay 3 --retry-max-time 240 --retry-all-errors"
+
 log() {
     echo "[$(date +'%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
 }
@@ -150,33 +154,34 @@ log "Running Flui.cloud base initialization..."
 SCRIPTS_BASE_URL="${SCRIPTS_BASE_URL:-https://raw.githubusercontent.com/flui-cloud/bootstrap-scripts/master/scripts}"
 log "Downloading flui-init.sh from $SCRIPTS_BASE_URL..."
 
-if ! curl -fsSL "$SCRIPTS_BASE_URL/flui-init.sh" -o /tmp/flui-init.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$SCRIPTS_BASE_URL/flui-init.sh" -o /tmp/flui-init.sh; then
     error "Failed to download flui-init.sh from $SCRIPTS_BASE_URL"
 fi
 
 chmod +x /tmp/flui-init.sh
 
 log "Downloading monitoring modules..."
+rm -rf /tmp/flui-modules
 mkdir -p /tmp/flui-modules
 MODULES_BASE_URL="${SCRIPTS_BASE_URL%/scripts}/modules"
 log "Downloading from $MODULES_BASE_URL..."
 
-if ! curl -fsSL "$MODULES_BASE_URL/node-exporter.sh" -o /tmp/flui-modules/node-exporter.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/node-exporter.sh" -o /tmp/flui-modules/node-exporter.sh; then
     warn "Failed to download node-exporter.sh - monitoring may be disabled"
 fi
 
-if ! curl -fsSL "$MODULES_BASE_URL/vector.sh" -o /tmp/flui-modules/vector.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/vector.sh" -o /tmp/flui-modules/vector.sh; then
     warn "Failed to download vector.sh - monitoring may be disabled"
 fi
 
-if ! curl -fsSL "$MODULES_BASE_URL/monitoring.sh" -o /tmp/flui-modules/monitoring.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/monitoring.sh" -o /tmp/flui-modules/monitoring.sh; then
     warn "Failed to download monitoring.sh - monitoring may be disabled"
 fi
 
 # Fetched even when no overlay is configured: the module decides for itself
 # whether there is anything to do, and a node that silently lacks the file
 # would look identical to one where the overlay was deliberately off.
-if ! curl -fsSL "$MODULES_BASE_URL/wireguard.sh" -o /tmp/flui-modules/wireguard.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/wireguard.sh" -o /tmp/flui-modules/wireguard.sh; then
     if [ "${FLUI_WG_MODE:-overlay}" = "mesh" ]; then
         # This node's private network is the tunnel. Without the module there
         # is no network to install onto.
@@ -187,24 +192,24 @@ fi
 
 chmod +x /tmp/flui-modules/*.sh 2>/dev/null || true
 
-if ! curl -fsSL "$MODULES_BASE_URL/os-updates.sh" -o /tmp/flui-modules/os-updates.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/os-updates.sh" -o /tmp/flui-modules/os-updates.sh; then
     warn "Failed to download os-updates.sh - security updates stay off until Flui turns them on"
 fi
 
-if ! curl -fsSL "$MODULES_BASE_URL/verified-download.sh" -o /tmp/flui-modules/verified-download.sh; then
+if ! curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/verified-download.sh" -o /tmp/flui-modules/verified-download.sh; then
     error "Failed to download verified-download.sh, which checks what this node installs"
 fi
 # shellcheck source=../modules/verified-download.sh
 source /tmp/flui-modules/verified-download.sh
 
-if curl -fsSL "$MODULES_BASE_URL/cert-manager.sh" -o /tmp/flui-modules/cert-manager.sh; then
+if curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/cert-manager.sh" -o /tmp/flui-modules/cert-manager.sh; then
     # shellcheck source=../modules/cert-manager.sh
     source /tmp/flui-modules/cert-manager.sh
 else
     warn "Failed to download cert-manager.sh - TLS certificate management will not be available"
 fi
 
-if curl -fsSL "$MODULES_BASE_URL/memory-protection.sh" -o /tmp/flui-modules/memory-protection.sh; then
+if curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/memory-protection.sh" -o /tmp/flui-modules/memory-protection.sh; then
     # shellcheck source=../modules/memory-protection.sh
     source /tmp/flui-modules/memory-protection.sh
 else
@@ -212,7 +217,7 @@ else
 fi
 
 if [ "${FLUI_SERVER_ISOLATION:-}" = "on" ]; then
-    if curl -fsSL "$MODULES_BASE_URL/server-isolation.sh" -o /tmp/flui-modules/server-isolation.sh; then
+    if curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/server-isolation.sh" -o /tmp/flui-modules/server-isolation.sh; then
         # shellcheck source=../modules/server-isolation.sh
         source /tmp/flui-modules/server-isolation.sh
     else
@@ -221,14 +226,14 @@ if [ "${FLUI_SERVER_ISOLATION:-}" = "on" ]; then
 fi
 
 log "Downloading diagnostic scripts..."
-if curl -fsSL "$SCRIPTS_BASE_URL/diagnose-monitoring.sh" -o /usr/local/bin/diagnose-monitoring.sh; then
+if curl -fsSL $FLUI_FETCH_OPTS "$SCRIPTS_BASE_URL/diagnose-monitoring.sh" -o /usr/local/bin/diagnose-monitoring.sh; then
     chmod +x /usr/local/bin/diagnose-monitoring.sh
     log "✓ Installed diagnose-monitoring.sh to /usr/local/bin/"
 else
     warn "Failed to download diagnose-monitoring.sh - diagnostic tools may be limited"
 fi
 
-if curl -fsSL "$SCRIPTS_BASE_URL/check-control-cluster.sh" -o /usr/local/bin/check-control-cluster.sh; then
+if curl -fsSL $FLUI_FETCH_OPTS "$SCRIPTS_BASE_URL/check-control-cluster.sh" -o /usr/local/bin/check-control-cluster.sh; then
     chmod +x /usr/local/bin/check-control-cluster.sh
     log "✓ Installed check-control-cluster.sh to /usr/local/bin/"
 else
@@ -1101,7 +1106,7 @@ record_install_values() {
     fi
 
     local have_secrets=0
-    if curl -fsSL "$MANIFESTS_BASE_URL/SECRETS" -o "$tmp/SECRETS"; then
+    if curl -fsSL $FLUI_FETCH_OPTS "$MANIFESTS_BASE_URL/SECRETS" -o "$tmp/SECRETS"; then
         have_secrets=1
     else
         warn "Could not fetch the list of secret variables; the rendered values are not recorded"
@@ -1188,7 +1193,7 @@ record_install_values() {
 
 TRAEFIK_MANIFEST_DIR="/var/lib/rancher/k3s/server/manifests"
 mkdir -p "$TRAEFIK_MANIFEST_DIR"
-if curl -fsSL "$MANIFESTS_BASE_URL/common/00a-traefik-config.yaml" -o "$TRAEFIK_MANIFEST_DIR/00a-traefik-config.yaml"; then
+if curl -fsSL $FLUI_FETCH_OPTS "$MANIFESTS_BASE_URL/common/00a-traefik-config.yaml" -o "$TRAEFIK_MANIFEST_DIR/00a-traefik-config.yaml"; then
     log "✅ Traefik HelmChartConfig deployed — k3s helm-controller will reconcile Traefik as a hostNetwork DaemonSet"
     RENDERED_FILES+=("00a-traefik-config.yaml"); RAW_FILES+=("00a-traefik-config.yaml")
 else
@@ -1205,7 +1210,7 @@ log "=========================================="
 log "Installing flui-local StorageClass"
 log "=========================================="
 
-if curl -fsSL "$MANIFESTS_BASE_URL/common/01a-flui-local-storage.yaml" -o "$TRAEFIK_MANIFEST_DIR/01a-flui-local-storage.yaml"; then
+if curl -fsSL $FLUI_FETCH_OPTS "$MANIFESTS_BASE_URL/common/01a-flui-local-storage.yaml" -o "$TRAEFIK_MANIFEST_DIR/01a-flui-local-storage.yaml"; then
     log "✅ flui-local StorageClass + provisioner deployed"
     RENDERED_FILES+=("01a-flui-local-storage.yaml"); RAW_FILES+=("01a-flui-local-storage.yaml")
 else
@@ -1215,7 +1220,7 @@ fi
 # ============================================================
 # STEP 10d: Install system-upgrade-controller (all cluster types)
 # ============================================================
-if curl -fsSL "$MANIFESTS_BASE_URL/common/02-system-upgrade-controller.yaml" -o "$TRAEFIK_MANIFEST_DIR/02-system-upgrade-controller.yaml"; then
+if curl -fsSL $FLUI_FETCH_OPTS "$MANIFESTS_BASE_URL/common/02-system-upgrade-controller.yaml" -o "$TRAEFIK_MANIFEST_DIR/02-system-upgrade-controller.yaml"; then
     log "✅ system-upgrade-controller deployed"
     RENDERED_FILES+=("02-system-upgrade-controller.yaml"); RAW_FILES+=("02-system-upgrade-controller.yaml")
 else
@@ -1361,7 +1366,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
     #
     # The list lives in manifests/control/INDEX because `flui env
     # refresh-manifests` reads it too, and a list kept twice disagrees with itself.
-    if curl -fsSL "$MANIFESTS_BASE_URL/control/INDEX" -o /tmp/manifests.index; then
+    if curl -fsSL $FLUI_FETCH_OPTS "$MANIFESTS_BASE_URL/control/INDEX" -o /tmp/manifests.index; then
         MANIFESTS=$(grep -vE '^[[:space:]]*(#|$)' /tmp/manifests.index | tr '\n' ' ')
         rm -f /tmp/manifests.index
     else
@@ -1377,7 +1382,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
 
     for manifest in $MANIFESTS; do
         log "→ Downloading ${manifest}.yaml..."
-        if ! curl -fsSL "$MANIFESTS_BASE_URL/control/${manifest}.yaml" -o "/tmp/${manifest}.yaml"; then
+        if ! curl -fsSL $FLUI_FETCH_OPTS "$MANIFESTS_BASE_URL/control/${manifest}.yaml" -o "/tmp/${manifest}.yaml"; then
             error "Failed to download ${manifest}.yaml from $MANIFESTS_BASE_URL/control/"
         fi
 
@@ -1483,7 +1488,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
     # Runs in background so it doesn't block k3s init flow.
     if [ "${FLUI_SYSTEM_TLS_ENABLED:-}" = "true" ]; then
         log "→ Scheduling async system TLS certificate bootstrap..."
-        if ! curl -fsSL "$MANIFESTS_BASE_URL/control/13-system-tls-cert.yaml" -o /tmp/13-system-tls-cert.yaml; then
+        if ! curl -fsSL $FLUI_FETCH_OPTS "$MANIFESTS_BASE_URL/control/13-system-tls-cert.yaml" -o /tmp/13-system-tls-cert.yaml; then
             warn "Failed to download 13-system-tls-cert.yaml — TLS bootstrap skipped"
         else
             if [ "${FLUI_ACME_STAGING:-}" = "true" ]; then
@@ -1521,7 +1526,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
     # Skips itself silently when AUTH_MODE != oidc.
     if [ "${AUTH_MODE:-}" = "oidc" ]; then
         log "→ Scheduling async OIDC provisioning..."
-        if ! curl -fsSL "$SCRIPTS_BASE_URL/setup-zitadel-oidc.sh" -o /tmp/setup-zitadel-oidc.sh; then
+        if ! curl -fsSL $FLUI_FETCH_OPTS "$SCRIPTS_BASE_URL/setup-zitadel-oidc.sh" -o /tmp/setup-zitadel-oidc.sh; then
             warn "Failed to download setup-zitadel-oidc.sh — OIDC bootstrap skipped (API-side fallback will handle it)"
         else
             chmod +x /tmp/setup-zitadel-oidc.sh
@@ -1752,7 +1757,7 @@ else
         mkdir -p "$MANIFEST_DIR"
         export REMOTE_WRITE_URL="http://${OBSERVABILITY_CLUSTER_IP}:30428/api/v1/write"
         export CLUSTER_ID CLUSTER_NAME REMOTE_WRITE_URL
-        if curl -fsSL "$MANIFESTS_BASE_URL/workload/vmagent.yaml" -o /tmp/vmagent.yaml; then
+        if curl -fsSL $FLUI_FETCH_OPTS "$MANIFESTS_BASE_URL/workload/vmagent.yaml" -o /tmp/vmagent.yaml; then
             if command -v envsubst &> /dev/null; then
                 render_manifest /tmp/vmagent.yaml "$MANIFEST_DIR/vmagent.yaml"
             else
@@ -1769,7 +1774,7 @@ else
             # the OBS cluster join every metric against kube_pod_labels, which only KSM
             # produces. Without it this cluster's apps report null for every metric.
             log "→ Deploying workload kube-state-metrics..."
-            if curl -fsSL "$MANIFESTS_BASE_URL/workload/kube-state-metrics.yaml" \
+            if curl -fsSL $FLUI_FETCH_OPTS "$MANIFESTS_BASE_URL/workload/kube-state-metrics.yaml" \
                 -o "$MANIFEST_DIR/kube-state-metrics.yaml"; then
                 log "✅ Workload kube-state-metrics manifest deployed"
                 RENDERED_FILES+=("kube-state-metrics.yaml"); RAW_FILES+=("kube-state-metrics.yaml")
@@ -1800,6 +1805,7 @@ if [ -f /tmp/flui-modules/os-updates.sh ]; then
     restore_os_updates || true
     install_metadata_guard || true
 fi
+rm -rf /tmp/flui-modules
 
 touch /var/log/k3s-master-ready
 log "✅ Marker file created: /var/log/k3s-master-ready"

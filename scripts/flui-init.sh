@@ -383,7 +383,9 @@ cleanup() {
     log "Cleaning up..."
     apt-get -o DPkg::Lock::Timeout=180 autoremove -qq -y &>/dev/null || true
     apt-get -o DPkg::Lock::Timeout=180 autoclean -qq &>/dev/null || true
-    rm -rf /tmp/flui-* /tmp/node_exporter-* /var/tmp/flui-* || true
+    # The K3s script that called this one still has modules to run.
+    find /tmp /var/tmp -maxdepth 1 -name 'flui-*' ! -name flui-modules -exec rm -rf {} + || true
+    rm -rf /tmp/node_exporter-* || true
     log "✅ Cleanup completed"
 }
 
