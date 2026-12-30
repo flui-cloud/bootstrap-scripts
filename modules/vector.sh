@@ -131,7 +131,7 @@ install_vector() {
     # here once turned a 4s download into 275s on a cluster whose firewall
     # allowed only IPv4 egress — the rest of the bootstrap never noticed,
     # because everything else already uses curl.
-    if curl -fsSL "https://github.com/vectordotdev/vector/releases/download/v0.34.1/vector-0.34.1-${vtarget}.tar.gz" \
+    if curl -fsSL ${FLUI_FETCH_OPTS:-} "https://github.com/vectordotdev/vector/releases/download/v0.34.1/vector-0.34.1-${vtarget}.tar.gz" \
         -o "vector-0.34.1-${vtarget}.tar.gz" 2>> "$INSTALL_LOG"; then
         echo "✓ Vector downloaded successfully" >> "$INSTALL_LOG"
     else

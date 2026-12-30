@@ -14,6 +14,9 @@ if ! type warn &>/dev/null; then
     warn() { echo "[$(date +'%H:%M:%S')] WARNING: $1"; }
 fi
 
+# The install scripts set the same; a platform update sources this file alone.
+FLUI_FETCH_OPTS="${FLUI_FETCH_OPTS:---connect-timeout 10 --speed-limit 1000 --speed-time 20 --max-time 900 --retry 6 --retry-delay 3 --retry-max-time 240 --retry-all-errors}"
+
 FLUI_HELM_VERSION="v3.22.1"
 FLUI_HELM_SHA256_AMD64="896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea"
 FLUI_HELM_SHA256_ARM64="4c29e286b279d170fa048ddfc3e4e83dcd069ca9c52102766ba672d7149e694d"
@@ -39,7 +42,7 @@ verify_sha256() {
 
 fetch_verified() {
     local url="$1" dest="$2" expected="$3"
-    curl -fsSL --retry 3 --retry-delay 2 -o "$dest" "$url" || {
+    curl -fsSL $FLUI_FETCH_OPTS -o "$dest" "$url" || {
         warn "Download failed: $url"
         return 1
     }
@@ -68,7 +71,7 @@ prepare_k3s_install() {
     tag="${K3S_VERSION//+/%2B}"
     base="https://github.com/k3s-io/k3s/releases/download/${tag}"
 
-    curl -fsSL --retry 3 --retry-delay 2 -o /tmp/k3s-install.sh \
+    curl -fsSL $FLUI_FETCH_OPTS -o /tmp/k3s-install.sh \
         "https://raw.githubusercontent.com/k3s-io/k3s/${tag}/install.sh" || {
         warn "Could not download the K3s installer for $K3S_VERSION"
         return 1
@@ -80,7 +83,11 @@ prepare_k3s_install() {
     fi
 
     if [ -z "$expected" ]; then
-        expected=$(curl -fsSL --retry 3 "${base}/sha256sum-${arch}.txt" | awk -v b="$bin" '$2 == b { print $1 }')
+        curl -fsSL $FLUI_FETCH_OPTS -o /tmp/k3s-sha256sum.txt "${base}/sha256sum-${arch}.txt" || {
+            warn "Could not download the checksum list of the $K3S_VERSION release"
+            return 1
+        }
+        expected=$(awk -v b="$bin" '$2 == b { print $1 }' /tmp/k3s-sha256sum.txt)
         log "K3s binary checked against the checksum list of the $K3S_VERSION release"
     fi
     fetch_verified "${base}/${bin}" /usr/local/bin/k3s.download "$expected" || return 1
