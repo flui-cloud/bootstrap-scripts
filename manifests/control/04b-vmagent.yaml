@@ -92,6 +92,8 @@ spec:
             - '-remoteWrite.url=${REMOTE_WRITE_URL}'
             - '-remoteWrite.tmpDataPath=/buffer'
             - '-promscrape.config.strictParse=false'
+            # A pod with several ports is found once for each: an error of kilobytes, every few seconds.
+            - '-promscrape.suppressDuplicateScrapeTargetErrors'
           env:
             - name: REMOTE_WRITE_URL
               value: "${REMOTE_WRITE_URL}"

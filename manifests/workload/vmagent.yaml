@@ -209,6 +209,8 @@ spec:
             - '-remoteWrite.tmpDataPath=/buffer'
             - '-remoteWrite.maxDiskUsagePerURL=512MB'
             - '-promscrape.config.strictParse=false'
+            # A pod with several ports is found once for each: an error of kilobytes, every few seconds.
+            - '-promscrape.suppressDuplicateScrapeTargetErrors'
           ports:
             - name: http
               containerPort: 8429
