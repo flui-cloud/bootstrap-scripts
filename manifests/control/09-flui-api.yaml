@@ -99,6 +99,9 @@ spec:
         app.kubernetes.io/instance: flui-api
     spec:
       priorityClassName: flui-platform
+      # The API signs in to its clusters with their own credentials. The token
+      # mounted here by default is readable by every program in the container.
+      automountServiceAccountToken: false
       # Long jobs (migrations, backups, builds) run in-process; a copy being
       # removed gets time to finish them instead of leaving them stalled.
       terminationGracePeriodSeconds: 600
