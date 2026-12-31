@@ -244,12 +244,20 @@ data:
                 * on (cluster_id, namespace, pod) group_left(label_app_kubernetes_io_name)
                 kube_pod_labels{label_app_kubernetes_io_managed_by="flui-cloud"}
               )
+          # One series per container whoever reports it: a kube-state-metrics that
+          # is replaced starts new ones, and every past restart would count again.
           - record: flui:app_restart_rate_1h
             expr: |
               sum by (cluster_id, namespace, label_app_kubernetes_io_name) (
-                increase(kube_pod_container_status_restarts_total[1h])
+                increase((
+                  max by (cluster_id, namespace, pod, container) (
+                    kube_pod_container_status_restarts_total
+                  )
+                )[1h:30s])
                 * on (cluster_id, namespace, pod) group_left(label_app_kubernetes_io_name)
-                kube_pod_labels{label_app_kubernetes_io_managed_by="flui-cloud"}
+                max by (cluster_id, namespace, pod, label_app_kubernetes_io_name) (
+                  kube_pod_labels{label_app_kubernetes_io_managed_by="flui-cloud"}
+                )
               )
           - record: flui:app_restart_total_by_pod
             expr: |
@@ -261,9 +269,15 @@ data:
           - record: flui:app_restart_rate_1h_by_pod
             expr: |
               sum by (cluster_id, namespace, pod, label_app_kubernetes_io_name) (
-                increase(kube_pod_container_status_restarts_total[1h])
+                increase((
+                  max by (cluster_id, namespace, pod, container) (
+                    kube_pod_container_status_restarts_total
+                  )
+                )[1h:30s])
                 * on (cluster_id, namespace, pod) group_left(label_app_kubernetes_io_name)
-                kube_pod_labels{label_app_kubernetes_io_managed_by="flui-cloud"}
+                max by (cluster_id, namespace, pod, label_app_kubernetes_io_name) (
+                  kube_pod_labels{label_app_kubernetes_io_managed_by="flui-cloud"}
+                )
               )
           - record: flui:app_pod_ready_by_pod
             expr: |
