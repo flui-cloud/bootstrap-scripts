@@ -37,44 +37,6 @@ error() {
     exit 1
 }
 
-# Test connectivity to control cluster (for workload clusters)
-test_control_cluster_connectivity() {
-    local OBS_CLUSTER_IP="$1"
-
-    if [ -z "$OBS_CLUSTER_IP" ]; then
-        return 0  # No control cluster configured, skip test
-    fi
-
-    log "Testing connectivity to control cluster at $OBS_CLUSTER_IP..."
-
-    # Test 1: Ping (may fail if ICMP blocked)
-    if ping -c 2 -W 3 "$OBS_CLUSTER_IP" &>/dev/null; then
-        log "  ✓ Control cluster host is reachable (ping)"
-    else
-        warn "  ⚠ Control cluster not responding to ping (may be blocked)"
-    fi
-
-    # Test 2: TCP connection to Loki NodePort via VNet (30100 not in public firewall)
-    log "  Testing Loki port 30100 (VNet private)..."
-    if timeout 5 bash -c "cat < /dev/null > /dev/tcp/$OBS_CLUSTER_IP/30100" 2>/dev/null; then
-        log "  ✓ Loki port 30100 reachable via VNet"
-    else
-        warn "  ✗ Loki port 30100 NOT reachable - check VNet connectivity"
-    fi
-
-    # Measure network latency
-    local START_TIME=$(date +%s%N 2>/dev/null || echo "0")
-    if timeout 3 bash -c "cat < /dev/null > /dev/tcp/$OBS_CLUSTER_IP/30100" 2>/dev/null; then
-        local END_TIME=$(date +%s%N 2>/dev/null || echo "$START_TIME")
-        if [ "$START_TIME" != "0" ] && [ "$END_TIME" != "$START_TIME" ]; then
-            local LATENCY_MS=$(( (END_TIME - START_TIME) / 1000000 ))
-            log "  ℹ Network latency to control cluster: ${LATENCY_MS}ms"
-        fi
-    fi
-
-    log "Connectivity test to control cluster completed"
-}
-
 log "=== K3s Worker Node Initialization ==="
 log "Cluster: $CLUSTER_NAME (ID: $CLUSTER_ID)"
 log "Instance: $INSTANCE_NAME (ID: $INSTANCE_ID)"
@@ -153,6 +115,13 @@ else
     warn "Failed to download memory-protection.sh - K3s starts without memory kept for it, until Flui writes it"
 fi
 
+if curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/closing.sh" -o /tmp/flui-modules/closing.sh; then
+    # shellcheck source=../modules/closing.sh
+    source /tmp/flui-modules/closing.sh
+else
+    warn "Failed to download closing.sh - apps are cut off when this server closes, until Flui writes it"
+fi
+
 if [ "${FLUI_SERVER_ISOLATION:-}" = "on" ]; then
     if curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/server-isolation.sh" -o /tmp/flui-modules/server-isolation.sh; then
         # shellcheck source=../modules/server-isolation.sh
@@ -176,11 +145,6 @@ if curl -fsSL $FLUI_FETCH_OPTS "$SCRIPTS_BASE_URL/check-control-cluster.sh" -o /
     log "✓ Installed check-control-cluster.sh to /usr/local/bin/"
 else
     warn "Failed to download check-control-cluster.sh - diagnostic tools may be limited"
-fi
-
-# Test connectivity to control cluster BEFORE configuring monitoring
-if [ -n "$OBSERVABILITY_CLUSTER_IP" ]; then
-    test_control_cluster_connectivity "$OBSERVABILITY_CLUSTER_IP"
 fi
 
 # Export monitoring endpoints for log forwarding
@@ -603,6 +567,10 @@ if declare -F flui_write_memory_protection >/dev/null; then
   flui_write_memory_protection "$FLUI_K3S_ROLE"
 fi
 
+if declare -F flui_write_closing >/dev/null; then
+  flui_write_closing ""
+fi
+
 if [ "$FLUI_K3S_ROLE" = server ]; then
   # The same server flags as the first server (k3s-master-init.sh), which K3s
   # requires to match, joining it instead of starting a new cluster. The
@@ -613,7 +581,7 @@ if [ "$FLUI_K3S_ROLE" = server ]; then
     INSTALL_K3S_VERSION="$K3S_VERSION" \
     sh /tmp/k3s-install.sh server \
     --server "$K3S_URL" \
-    --token "$K3S_TOKEN" \
+    --token="$K3S_TOKEN" \
     $K3S_SECRETS_FLAG \
     --disable servicelb \
     --node-name="$INSTANCE_NAME" \
@@ -632,7 +600,7 @@ else
     INSTALL_K3S_VERSION="$K3S_VERSION" \
     sh /tmp/k3s-install.sh agent \
     --server "$K3S_URL" \
-    --token "$K3S_TOKEN" \
+    --token="$K3S_TOKEN" \
     --node-name="$INSTANCE_NAME" \
     $K3S_NODE_IP_FLAGS \
     $K3S_NODE_LABEL_FLAGS \

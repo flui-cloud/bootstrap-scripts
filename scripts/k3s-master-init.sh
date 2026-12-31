@@ -93,44 +93,6 @@ update_health() {
 EOF
 }
 
-# Test connectivity to control cluster (for workload clusters)
-test_control_cluster_connectivity() {
-    local OBS_CLUSTER_IP="$1"
-
-    if [ -z "$OBS_CLUSTER_IP" ]; then
-        return 0  # No control cluster configured, skip test
-    fi
-
-    log "Testing connectivity to control cluster at $OBS_CLUSTER_IP..."
-
-    # Test 1: Ping (may fail if ICMP blocked)
-    if ping -c 2 -W 3 "$OBS_CLUSTER_IP" &>/dev/null; then
-        log "  ✓ Control cluster host is reachable (ping)"
-    else
-        warn "  ⚠ Control cluster not responding to ping (may be blocked)"
-    fi
-
-    # Test 2: TCP connection to Loki NodePort via VNet (30100 not in public firewall)
-    log "  Testing Loki port 30100 (VNet private)..."
-    if timeout 5 bash -c "cat < /dev/null > /dev/tcp/$OBS_CLUSTER_IP/30100" 2>/dev/null; then
-        log "  ✓ Loki port 30100 reachable via VNet"
-    else
-        warn "  ✗ Loki port 30100 NOT reachable - check VNet connectivity"
-    fi
-
-    # Measure network latency
-    local START_TIME=$(date +%s%N 2>/dev/null || echo "0")
-    if timeout 3 bash -c "cat < /dev/null > /dev/tcp/$OBS_CLUSTER_IP/30100" 2>/dev/null; then
-        local END_TIME=$(date +%s%N 2>/dev/null || echo "$START_TIME")
-        if [ "$START_TIME" != "0" ] && [ "$END_TIME" != "$START_TIME" ]; then
-            local LATENCY_MS=$(( (END_TIME - START_TIME) / 1000000 ))
-            log "  ℹ Network latency to control cluster: ${LATENCY_MS}ms"
-        fi
-    fi
-
-    log "Connectivity test to control cluster completed"
-}
-
 log "=== K3s Master Node Initialization ==="
 log "Cluster: $CLUSTER_NAME (ID: $CLUSTER_ID)"
 log "Instance: $INSTANCE_NAME (ID: $INSTANCE_ID)"
@@ -216,6 +178,13 @@ else
     warn "Failed to download memory-protection.sh - K3s starts without memory kept for it, until Flui writes it"
 fi
 
+if curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/closing.sh" -o /tmp/flui-modules/closing.sh; then
+    # shellcheck source=../modules/closing.sh
+    source /tmp/flui-modules/closing.sh
+else
+    warn "Failed to download closing.sh - apps are cut off when this server closes, until Flui writes it"
+fi
+
 if [ "${FLUI_SERVER_ISOLATION:-}" = "on" ]; then
     if curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/server-isolation.sh" -o /tmp/flui-modules/server-isolation.sh; then
         # shellcheck source=../modules/server-isolation.sh
@@ -238,10 +207,6 @@ if curl -fsSL $FLUI_FETCH_OPTS "$SCRIPTS_BASE_URL/check-control-cluster.sh" -o /
     log "✓ Installed check-control-cluster.sh to /usr/local/bin/"
 else
     warn "Failed to download check-control-cluster.sh - diagnostic tools may be limited"
-fi
-
-if [ "$DEPLOY_OBSERVABILITY_STACK" = "false" ] && [ -n "$OBSERVABILITY_CLUSTER_IP" ]; then
-    test_control_cluster_connectivity "$OBSERVABILITY_CLUSTER_IP"
 fi
 
 if [ "$DEPLOY_OBSERVABILITY_STACK" = "false" ] && [ -n "$OBSERVABILITY_CLUSTER_IP" ]; then
@@ -456,21 +421,35 @@ if [ "${FLUI_SHARED_STORAGE_ENABLED:-false}" = "true" ]; then
     SHARED_STORAGE_FS_LABEL="flui-data"
     SHARED_STORAGE_DEVICE="${FLUI_SHARED_STORAGE_DEVICE:-}"
 
+    # A whole disk that nothing uses. Leaves out the system disk, and the
+    # temporary one Azure lends to a server, which is lost when it stops.
+    is_free_disk() {
+        [ -b "$1" ] || return 1
+        [ "$(lsblk -dno TYPE "$1" 2>/dev/null)" = "disk" ] || return 1
+        [ "$(lsblk -no NAME "$1" 2>/dev/null | wc -l)" -eq 1 ] || return 1
+        [ -z "$(lsblk -dno MOUNTPOINT "$1" 2>/dev/null | tr -d '[:space:]')" ]
+    }
+
+    # The names each provider gives to a volume come first: on some sizes the
+    # server has local disks too, which are free as well and do not last.
     wait_for_device() {
         local timeout=120
         local elapsed=0
+        local candidate
         while [ $elapsed -lt $timeout ]; do
-            for stable in /dev/disk/by-id/scsi-0HC_Volume_* /dev/disk/by-id/scsi-0SCW_*; do
-                if [ -b "$stable" ]; then
-                    SHARED_STORAGE_DEVICE="$(readlink -f "$stable")"
-                    log "Found by-id device: $stable → $SHARED_STORAGE_DEVICE"
-                    return 0
-                fi
-            done
-            for candidate in /dev/sdb /dev/vdb /dev/sdc /dev/vdc; do
-                if [ -b "$candidate" ] && ! lsblk -no MOUNTPOINT "$candidate" 2>/dev/null | grep -q "^/$"; then
-                    SHARED_STORAGE_DEVICE="$candidate"
-                    log "Found candidate device: $SHARED_STORAGE_DEVICE"
+            for candidate in \
+                /dev/disk/by-id/scsi-0HC_Volume_* \
+                /dev/disk/by-id/scsi-0SCW_* \
+                /dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_* \
+                /dev/disk/by-id/google-* \
+                /dev/oracleoci/oraclevd[b-z] \
+                /dev/disk/azure/scsi1/lun* \
+                /dev/disk/azure/data/by-lun/* \
+                /dev/disk/by-id/virtio-* \
+                /dev/sd[b-z] /dev/vd[b-z] /dev/xvd[b-z]; do
+                if is_free_disk "$candidate"; then
+                    SHARED_STORAGE_DEVICE="$(readlink -f "$candidate")"
+                    log "Found device: $candidate → $SHARED_STORAGE_DEVICE"
                     return 0
                 fi
             done
@@ -643,10 +622,14 @@ if declare -F flui_write_memory_protection >/dev/null; then
   flui_write_memory_protection server
 fi
 
+if declare -F flui_write_closing >/dev/null; then
+  flui_write_closing ""
+fi
+
 INSTALL_K3S_SKIP_DOWNLOAD=true \
   INSTALL_K3S_VERSION="$K3S_VERSION" \
   sh /tmp/k3s-install.sh server \
-  --token "$K3S_TOKEN" \
+  --token="$K3S_TOKEN" \
   --cluster-init \
   --secrets-encryption \
   --disable servicelb \
@@ -892,9 +875,6 @@ log ""
 log "=========================================="
 log "System Pods Deployment Status"
 log "=========================================="
-
-log "Waiting for system pods to be scheduled..."
-sleep 10
 
 log "Pods in kube-system namespace:"
 kubectl get pods -n kube-system -o wide | tee -a "$LOG_FILE"
