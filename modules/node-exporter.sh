@@ -105,6 +105,7 @@ Type=simple
 User=node_exporter
 Group=node_exporter
 ExecStart=/usr/local/bin/node_exporter \
+    --no-collector.arp \
     --collector.systemd \
     --collector.processes \
     --collector.interrupts \

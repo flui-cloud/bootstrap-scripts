@@ -142,6 +142,14 @@ update_system() {
     export DEBIAN_FRONTEND=noninteractive
     disable_unattended_upgrades
 
+    # One broken server behind the archive's name refuses files, or takes the
+    # connection and never answers. On its own apt gives up on the first after
+    # seven seconds, and waits half a minute per file on the second.
+    cat > /etc/apt/apt.conf.d/99flui-archive << 'EOF'
+Acquire::Retries "8";
+Acquire::http::Timeout "5";
+EOF
+
     # Retry rather than pre-check: waiting for the lock only proves it was free
     # at that instant, and cloud-init's own package stage can take it a moment
     # later. disable_unattended_upgrades does not cover that stage, and
