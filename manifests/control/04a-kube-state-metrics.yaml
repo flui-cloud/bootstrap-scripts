@@ -170,6 +170,8 @@ spec:
         - name: kube-state-metrics
           image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b
           args:
+            # The defaults without endpoint slices and admission policies: Flui reads neither, and K3s does not serve all of them.
+            - '--resources=certificatesigningrequests,configmaps,cronjobs,daemonsets,deployments,horizontalpodautoscalers,ingresses,jobs,leases,limitranges,mutatingwebhookconfigurations,namespaces,networkpolicies,nodes,persistentvolumeclaims,persistentvolumes,poddisruptionbudgets,pods,replicasets,replicationcontrollers,resourcequotas,secrets,services,statefulsets,storageclasses,validatingwebhookconfigurations,volumeattachments'
             - '--metric-labels-allowlist=pods=[app,app.kubernetes.io/name,app.kubernetes.io/managed-by,app.kubernetes.io/instance,flui-app-id],deployments=[app,app.kubernetes.io/name,app.kubernetes.io/managed-by,app.kubernetes.io/instance,flui-app-id],statefulsets=[app,app.kubernetes.io/name,app.kubernetes.io/managed-by,app.kubernetes.io/instance,flui-app-id],cronjobs=[app.kubernetes.io/name,flui-app-id,flui.cloud/scheduled-job]'
           ports:
             - name: http-metrics
