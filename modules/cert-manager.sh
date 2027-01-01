@@ -70,13 +70,25 @@ cert_manager_pin_target() {
         "$1"
 }
 
-# Pin ACME self-check resolvers to public DNS. The node's resolvers (often the
-# hosting provider's, especially on BYOS) can negative-cache a just-created
-# record for the zone's SOA minimum (1h on Hetzner DNS) and stall every
-# HTTP-01/DNS-01 challenge on freshly created endpoints. They go into the
-# manifest itself: `kubectl apply` replaces a list of arguments whole, so
-# arguments patched in afterwards would be dropped by the next upgrade.
+# The name servers ACME challenges are checked through: the cluster's own choice.
+# The node's resolvers (often the hosting provider's, especially on BYOS) can
+# negative-cache a just-created record for the zone's SOA minimum (1h on Hetzner
+# DNS) and stall every HTTP-01/DNS-01 challenge on freshly created endpoints.
+# They go into the manifest itself: `kubectl apply` replaces a list of arguments
+# whole, so arguments patched in afterwards would be dropped by the next upgrade.
+# An upgrade keeps the ones in use, none included, since Flui changes them on a
+# cluster whose name servers are changed.
+cert_manager_resolvers() {
+    local args
+    if args=$(cm_kubectl -n cert-manager get deployment cert-manager -o jsonpath='{.spec.template.spec.containers[0].args}' 2>/dev/null) && [ -n "$args" ]; then
+        printf '%s' "$args" | sed -n 's/.*--dns01-recursive-nameservers=\([^"]*\)".*/\1/p'
+        return 0
+    fi
+    printf '%s' "${ACME_SELFCHECK_NAMESERVERS-9.9.9.10:53,1.1.1.1:53}"
+}
+
 cert_manager_add_resolver_args() {
+    [ -n "$ACME_SELFCHECK_NAMESERVERS" ] || return 0
     awk -v ns="$ACME_SELFCHECK_NAMESERVERS" '
         { print }
         /^ *- --acme-http01-solver-image=/ {
@@ -138,7 +150,7 @@ install_cert_manager() {
     log "=========================================="
 
     log "cert-manager version: $CERT_MANAGER_VERSION"
-    ACME_SELFCHECK_NAMESERVERS="${ACME_SELFCHECK_NAMESERVERS:-1.1.1.1:53,8.8.8.8:53}"
+    ACME_SELFCHECK_NAMESERVERS=$(cert_manager_resolvers)
 
     # The manifest runs with cluster-admin rights, so it is checked before it is
     # applied and its images are fixed by digest. Another version needs its own
@@ -178,7 +190,9 @@ install_cert_manager() {
 
     apply_cert_manager_release "$CERT_MANAGER_VERSION" "${CERT_MANAGER_SHA256:-}" || return $?
 
-    if cm_kubectl -n cert-manager get deployment cert-manager -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q 'dns01-recursive-nameservers'; then
+    if [ -z "$ACME_SELFCHECK_NAMESERVERS" ]; then
+        log "ACME challenges are checked through the cluster's own name servers"
+    elif cm_kubectl -n cert-manager get deployment cert-manager -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q 'dns01-recursive-nameservers'; then
         log "✅ ACME self-check resolvers pinned to ${ACME_SELFCHECK_NAMESERVERS}"
     else
         warn "The ACME self-check resolvers are not set — challenges will use the node's resolvers"

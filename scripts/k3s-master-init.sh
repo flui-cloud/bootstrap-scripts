@@ -177,6 +177,13 @@ else
     warn "Failed to download memory-protection.sh - K3s starts without memory kept for it, until Flui writes it"
 fi
 
+if curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/name-servers.sh" -o /tmp/flui-modules/name-servers.sh; then
+    # shellcheck source=../modules/name-servers.sh
+    source /tmp/flui-modules/name-servers.sh
+else
+    warn "Failed to download name-servers.sh - this server keeps the name servers its provider gives it"
+fi
+
 if curl -fsSL $FLUI_FETCH_OPTS "$MODULES_BASE_URL/closing.sh" -o /tmp/flui-modules/closing.sh; then
     # shellcheck source=../modules/closing.sh
     source /tmp/flui-modules/closing.sh
@@ -502,48 +509,10 @@ else
     log "Flui shared storage: disabled (FLUI_SHARED_STORAGE_ENABLED=false)"
 fi
 
-# ============================================================
-# STEP 2.7: Pin DNS resolvers (host + kubelet/CoreDNS)
-# ============================================================
-# Hosting-provider recursors (the typical default on BYOS hosts) cache
-# answers for the full TTL — including NXDOMAIN for the zone's SOA minimum
-# (1h on Hetzner DNS) — which stalls ACME self-checks and serves stale IPs
-# right after a DNS record is created or changed. Pin public resolvers for
-# the host (systemd-resolved drop-in; Domains=~. wins over per-link
-# DHCP/netplan DNS without touching network config) and for the cluster
-# (dedicated resolv.conf handed to the kubelet, so CoreDNS forwards to the
-# same servers). Opt out with PIN_HOST_DNS=false (e.g. corporate networks
-# where public DNS egress is blocked — the port-53 probe below also skips
-# pinning automatically in that case).
-PIN_HOST_DNS="${PIN_HOST_DNS:-true}"
-HOST_DNS_SERVERS="${HOST_DNS_SERVERS:-1.1.1.1 8.8.8.8}"
+# Who the server and its applications ask for names, chosen for the cluster.
 K3S_RESOLV_CONF_FLAG=""
-if [ "$PIN_HOST_DNS" = "true" ]; then
-    FIRST_DNS=$(echo "$HOST_DNS_SERVERS" | awk '{print $1}')
-    if timeout 3 bash -c "</dev/tcp/$FIRST_DNS/53" 2>/dev/null; then
-        mkdir -p /etc/rancher
-        : > /etc/rancher/flui-resolv.conf
-        for ns in $HOST_DNS_SERVERS; do
-            echo "nameserver $ns" >> /etc/rancher/flui-resolv.conf
-        done
-        K3S_RESOLV_CONF_FLAG="--resolv-conf=/etc/rancher/flui-resolv.conf"
-
-        if command -v resolvectl &>/dev/null && systemctl is-active -q systemd-resolved; then
-            mkdir -p /etc/systemd/resolved.conf.d
-            {
-                echo "[Resolve]"
-                echo "DNS=$HOST_DNS_SERVERS"
-                echo "FallbackDNS=9.9.9.9"
-                echo "Domains=~."
-            } > /etc/systemd/resolved.conf.d/99-flui-dns.conf
-            systemctl restart systemd-resolved
-        fi
-        log "✅ DNS resolvers pinned to $HOST_DNS_SERVERS (host drop-in + kubelet resolv-conf)"
-    else
-        warn "Public DNS $FIRST_DNS unreachable on port 53 — keeping the host's existing resolvers"
-    fi
-else
-    log "DNS resolver pinning skipped (PIN_HOST_DNS=false)"
+if declare -F set_name_servers >/dev/null; then
+    set_name_servers
 fi
 
 flui_step 3 "Starting the cluster"

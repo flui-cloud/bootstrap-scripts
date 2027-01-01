@@ -51,6 +51,9 @@ Sets up Prometheus node_exporter and related monitoring agents.
 ### `modules/cert-manager.sh`
 Installs cert-manager and the DNS-01 webhooks. A platform update runs the same functions on the master of an existing cluster.
 
+### `modules/name-servers.sh`
+Chooses who a server and its applications ask when they look up a name: `HOST_DNS_SERVERS` (up to three addresses, Quad9 and Cloudflare when unset), or the provider's own with `PIN_HOST_DNS=false`.
+
 ### `modules/node-exporter.sh`
 Installs and configures the Prometheus node exporter.
 
