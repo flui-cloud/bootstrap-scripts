@@ -561,6 +561,36 @@ data:
               summary: "Image downloads keep failing on node {{ $labels.instance }}"
               description: "{{ $value | humanize }} image downloads failed on it in the last hour while others succeeded, so its network or name resolution is dropping requests. Applications on it start late, and an install can run out of time waiting for its image. On a server of your own, ask the provider about packet loss."
 
+          # Measured on the node every 15 minutes, each name server tried three
+          # times, so 17 minutes is two silent measures in a row. IPv6 addresses
+          # are left out: Flui or the provider adds them, also where the server
+          # has no IPv6, and applications ask the others.
+          - alert: FluiNodeNameServerSilent
+            expr: |
+              max by (cluster_id, cluster_name, instance, address) (flui_node_name_server_answers{address!~".*:.*"}) == 0
+              and on (cluster_id, instance)
+              max by (cluster_id, instance) (flui_node_name_server_answers{position!="0"}) == 1
+            for: 17m
+            labels:
+              severity: warning
+              flui_kind: node
+            annotations:
+              summary: "The name server {{ $labels.address }} no longer answers {{ $labels.instance }}"
+              description: "The others still answer, so names are found, more slowly at times. If it stays silent, take it off the cluster or choose another."
+              action: "flui dns resolvers"
+
+          - alert: FluiNodeNamesNotFound
+            expr: |
+              max by (cluster_id, cluster_name, instance) (flui_node_name_server_answers{position!="0"}) == 0
+            for: 17m
+            labels:
+              severity: critical
+              flui_kind: node
+            annotations:
+              summary: "No name server answers {{ $labels.instance }}"
+              description: "Applications on it cannot reach anything by name, and images cannot be downloaded. Choose other name servers. If Flui itself no longer answers, the same command with restore puts working ones back over SSH."
+              action: "flui dns resolvers"
+
           - alert: FluiNodeDown
             expr: up{job="node-exporter"} == 0
             for: 5m
