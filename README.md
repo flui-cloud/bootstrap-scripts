@@ -48,6 +48,9 @@ Configures Vector as the unified log collector for both host and Kubernetes pod 
 ### `modules/monitoring.sh`
 Sets up Prometheus node_exporter and related monitoring agents.
 
+### `modules/cert-manager.sh`
+Installs cert-manager and the DNS-01 webhooks. A platform update runs the same functions on the master of an existing cluster.
+
 ### `modules/node-exporter.sh`
 Installs and configures the Prometheus node exporter.
 
@@ -85,6 +88,7 @@ The scripts expect various environment variables to be set (see individual scrip
 - `K3S_AGENT_TOKEN` (optional): the token workers join with, when it is not `K3S_TOKEN`
 - `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `GRAFANA_PASSWORD`
 - `ZITADEL_MASTER_KEY`
+- `INSTALL_FLUI_DNS_WEBHOOK` (optional, default `false`): with `true` a new master also installs Flui's own DNS-01 webhook, beside those of the DNS providers. Flui sets it for the cluster named in its own `FLUI_DNS_WEBHOOK_CLUSTER`. A platform update never adds the webhook, and keeps it up to date where it is
 
 ### Custom Base URL
 

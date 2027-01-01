@@ -282,6 +282,94 @@ install_scaleway_dns_webhook() {
     fi
 }
 
+# The parts of Flui's own DNS-01 webhook, as published with its image, in the
+# order they are applied. Each line: file, sha256.
+FLUI_DNS_WEBHOOK_VERSION="0.3.0"
+FLUI_DNS_WEBHOOK_FILES="
+access.yaml 051980da38f71cc7527824121bac91d679a5dc50d66cf6955dda7bfba70238e7
+serving-certificate.yaml 2d5d28cef1646a38b6da22bd95b7b3915e5107528b3974e5d10be1cdfc00e28d
+webhook.yaml 954d701fa2ee7cba168e54a02ccca0466b87e76e2502a808e3614789313d0d04
+"
+
+# Tried again for a minute: cert-manager checks its own objects through a
+# webhook that can still be starting when its rollout is over.
+apply_flui_dns_webhook_file() {
+    local attempt
+    for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        cm_kubectl apply -f "$1" && return 0
+        [ "$attempt" -lt 12 ] && sleep 5
+    done
+    return 1
+}
+
+apply_flui_dns_webhook() {
+    local dir="$1" base name sha
+    base="https://raw.githubusercontent.com/flui-cloud/infra/modules-v${FLUI_DNS_WEBHOOK_VERSION}/certificate-webhook/deploy"
+    while read -r name sha <&3; do
+        [ -n "$name" ] || continue
+        fetch_verified "${base}/${name}" "${dir}/${name}" "$sha" || return 1
+    done 3<<< "$FLUI_DNS_WEBHOOK_FILES"
+    sed -i \
+        -e 's#ghcr.io/flui-cloud/certificate-webhook:0.3.0#&@sha256:d06994e29418467bb8aca69753ffd22cd660e2e4a078d45f3c45bc37aa76c30a#' \
+        "${dir}/webhook.yaml"
+
+    apply_flui_dns_webhook_file "${dir}/access.yaml" || return 1
+    apply_flui_dns_webhook_file "${dir}/serving-certificate.yaml" || return 1
+    if ! cm_kubectl -n cert-manager wait --for=condition=Ready \
+        certificate/flui-certificate-webhook-tls --timeout=180s; then
+        warn "The serving certificate of the Flui DNS webhook was not issued within 180s"
+        return 1
+    fi
+    apply_flui_dns_webhook_file "${dir}/webhook.yaml" || return 1
+    if ! cm_kubectl -n cert-manager rollout status deployment/flui-certificate-webhook --timeout=180s; then
+        warn "flui-certificate-webhook did not finish rolling out within 180s"
+        return 1
+    fi
+    if ! cm_kubectl wait --for=condition=Available \
+        apiservice/v1alpha1.acme.flui.cloud --timeout=180s; then
+        warn "The API of the Flui DNS webhook did not become available within 180s"
+        return 1
+    fi
+}
+
+# One webhook for every DNS provider that has a Flui provider module. Off
+# unless INSTALL_FLUI_DNS_WEBHOOK=true, so a platform update, which never sets
+# it, adds the webhook to no cluster and only keeps it up to date where it is.
+install_flui_dns_webhook() {
+    local wanted="${INSTALL_FLUI_DNS_WEBHOOK:-false}" image="" running="" newest dir
+    if image=$(cm_kubectl -n cert-manager get deployment flui-certificate-webhook \
+        -o jsonpath='{.spec.template.spec.containers[0].image}' 2>&1); then
+        running=$(echo "$image" | sed -nE 's/^[^@]*:([0-9]+\.[0-9]+\.[0-9]+)(@.*)?$/\1/p')
+    elif ! echo "$image" | grep -q 'NotFound'; then
+        warn "Could not tell whether the Flui DNS webhook is installed, so it is left as it is"
+        [ "$wanted" != "true" ]
+        return
+    elif [ "$wanted" != "true" ]; then
+        return 0
+    fi
+    log ""
+    log "=========================================="
+    log "Installing the Flui DNS webhook"
+    log "=========================================="
+
+    log "Flui DNS webhook version: $FLUI_DNS_WEBHOOK_VERSION"
+    newest=$(printf '%s\n' "$running" "$FLUI_DNS_WEBHOOK_VERSION" | sort -V | tail -n 1)
+    if [ "$newest" != "$FLUI_DNS_WEBHOOK_VERSION" ]; then
+        warn "The Flui DNS webhook ${running} is newer than ${FLUI_DNS_WEBHOOK_VERSION} and is left as it is"
+        return 0
+    fi
+
+    dir=$(mktemp -d) || return 1
+    if apply_flui_dns_webhook "$dir"; then
+        rm -rf "$dir"
+        log "✅ Flui DNS webhook installed"
+    else
+        rm -rf "$dir"
+        warn "Flui DNS webhook installation failed — DNS-01 keeps using the webhook of each provider"
+        return 1
+    fi
+}
+
 # Non-zero when any part did not install. The webhooks are left alone when
 # cert-manager itself could not be applied, since they register with it.
 install_certificate_stack() {
@@ -294,5 +382,6 @@ install_certificate_stack() {
     esac
     install_hetzner_dns_webhook || failed=1
     install_scaleway_dns_webhook || failed=1
+    install_flui_dns_webhook || failed=1
     return $failed
 }
