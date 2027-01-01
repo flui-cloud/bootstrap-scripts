@@ -427,6 +427,8 @@ if [ "${FLUI_SHARED_STORAGE_ENABLED:-false}" = "true" ]; then
         [ -b "$1" ] || return 1
         [ "$(lsblk -dno TYPE "$1" 2>/dev/null)" = "disk" ] || return 1
         [ "$(lsblk -no NAME "$1" 2>/dev/null | wc -l)" -eq 1 ] || return 1
+        # OpenStack can hand a server its settings on a small disk of their own.
+        [ "$(lsblk -dno LABEL "$1" 2>/dev/null)" != "config-2" ] || return 1
         [ -z "$(lsblk -dno MOUNTPOINT "$1" 2>/dev/null | tr -d '[:space:]')" ]
     }
 
