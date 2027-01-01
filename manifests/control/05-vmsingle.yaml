@@ -23,6 +23,30 @@ spec:
   selector:
     app: vmsingle
 ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vmsingle-data
+  namespace: flui-control
+  labels:
+    app: vmsingle
+    app.kubernetes.io/name: vmsingle
+    app.kubernetes.io/managed-by: flui-cloud
+    flui.cloud/managed: "true"
+    flui.cloud/scope: "system"
+    flui.cloud/app-kind: "SYSTEM"
+    flui.cloud/owner-kind: "platform"
+    flui.cloud/owner-id: "flui-core"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  # On the node's own disk: where shared storage is on, `local-path` puts a
+  # volume on the shared one, which a store that writes all the time would load.
+  storageClassName: flui-local
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -53,18 +77,31 @@ spec:
         app.kubernetes.io/managed-by: flui-cloud
         app.kubernetes.io/instance: vmsingle
     spec:
+      # Its volume stays on the node where it is first created, and the master is
+      # the one node never given back.
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
       containers:
         - name: vmsingle
           image: victoriametrics/victoria-metrics:v1.157.0@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20
-          args:
-            - '-storageDataPath=/storage'
-            - '-retentionPeriod=15d'
-            - '-httpListenAddr=:8428'
+          # The caches take a thirty-second of the node's memory, between 128 and
+          # 512 MB. Left alone they take 60% of the container's limit, which on a
+          # 4 GB master is enough to have other pods evicted.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              cache=$(awk '/^MemTotal:/ { mb = int($2 / 32768); if (mb < 128) mb = 128; if (mb > 512) mb = 512; print mb }' /proc/meminfo)
+              exec /victoria-metrics-prod -storageDataPath=/storage -retentionPeriod=15d -httpListenAddr=:8428 "-memory.allowedBytes=$cache"MB
           ports:
             - name: http
               containerPort: 8428
           volumeMounts:
-            - name: storage
+            - name: data
               mountPath: /storage
           resources:
             requests:
@@ -86,5 +123,6 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 5
       volumes:
-        - name: storage
-          emptyDir: {}
+        - name: data
+          persistentVolumeClaim:
+            claimName: vmsingle-data

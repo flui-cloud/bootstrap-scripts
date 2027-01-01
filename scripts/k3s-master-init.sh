@@ -31,7 +31,6 @@ DEPLOY_MONITORING_AGENT="${DEPLOY_MONITORING_AGENT:-false}"
 # Observability stack passwords
 POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-changeme_postgres}"
 REDIS_PASSWORD="${REDIS_PASSWORD:-changeme_redis}"
-GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-changeme_grafana}"
 
 # Zitadel identity provider configuration (required only when AUTH_MODE=oidc)
 ZITADEL_MASTERKEY="${ZITADEL_MASTERKEY:-}"
@@ -1296,7 +1295,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
 
     log "Manifest directory: $MANIFEST_DIR"
     log "Downloading manifests from: $MANIFESTS_BASE_URL/control/"
-    log "Deploying components: namespace, postgres, redis, vmsingle, vmagent, loki, grafana"
+    log "Deploying components: namespace, postgres, redis, vmsingle, vmagent, loki"
 
     # Metrics stack: vmsingle (TSDB + receiver) + vmagent (scraper, push to vmsingle).
     # Replaces Prometheus on new clusters per ADR-001-metrics-transport.
@@ -1353,7 +1352,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
         rm -f /tmp/manifests.index
     else
         warn "Could not fetch the manifest index; falling back to the built-in list"
-        MANIFESTS="00-secrets 01-namespace 01b-platform-priority 02-postgres 03-redis 04-vmagent-config 04a-kube-state-metrics 04b-vmagent 04c-vmalert 04d-alertmanager 05-vmsingle 06-loki 07-grafana-datasources 08-grafana 09-flui-api 12-flui-web-config 10-flui-web 11-zitadel"
+        MANIFESTS="00-secrets 01-namespace 01b-platform-priority 02-postgres 03-redis 04-vmagent-config 04a-kube-state-metrics 04b-vmagent 04c-vmalert 04d-alertmanager 05-vmsingle 06-loki 09-flui-api 12-flui-web-config 10-flui-web 11-zitadel"
     fi
     if [ "$AUTH_MODE" = "oidc" ]; then
         log "AUTH_MODE=oidc: Zitadel will be deployed"
@@ -1398,7 +1397,6 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
             log "⚠️  envsubst not found, using sed for variable substitution..."
             sed -e "s/\${POSTGRES_PASSWORD}/$POSTGRES_PASSWORD/g" \
                 -e "s/\${REDIS_PASSWORD}/$REDIS_PASSWORD/g" \
-                -e "s/\${GRAFANA_PASSWORD}/$GRAFANA_PASSWORD/g" \
                 -e "s/\${ENCRYPTION_KEY}/$ENCRYPTION_KEY/g" \
                 -e "s/\${SSH_KEY_ENCRYPTION_KEY}/$SSH_KEY_ENCRYPTION_KEY/g" \
                 -e "s/\${MASTER_IP}/$MASTER_IP/g" \
@@ -1452,17 +1450,16 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
     log "✅ All manifests downloaded and deployed to $MANIFEST_DIR"
     log "K3s will auto-apply these manifests..."
 
-    # 04d and 08 read these instead of carrying the values in their own bodies.
-    log "→ Waiting for the flui-control namespace to store the observability credentials..."
+    # 04d reads this instead of carrying the value in its own body.
+    log "→ Waiting for the flui-control namespace to store the alerting credentials..."
     for _ in $(seq 1 150); do
         kubectl get namespace flui-control >/dev/null 2>&1 && break
         sleep 2
     done
-    if ensure_platform_secret flui-control alertmanager-webhook token "$ALERTS_WEBHOOK_TOKEN" \
-        && ensure_platform_secret flui-control grafana-admin password "$GRAFANA_PASSWORD"; then
-        log "✅ Alertmanager and Grafana credentials stored as Secrets in flui-control"
+    if ensure_platform_secret flui-control alertmanager-webhook token "$ALERTS_WEBHOOK_TOKEN"; then
+        log "✅ Alertmanager credentials stored as a Secret in flui-control"
     else
-        warn "Could not store the Alertmanager/Grafana credentials — alerts will not reach Flui and Grafana will not start"
+        warn "Could not store the Alertmanager credentials — alerts will not reach Flui"
     fi
 
     # Async TLS certificate bootstrap for the API, dashboard and auth names
@@ -1596,7 +1593,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
         error "$error_msg"
     fi
 
-    log "→ Waiting for vmsingle, vmagent, kube-state-metrics, Loki, Grafana (parallel)..."
+    log "→ Waiting for vmsingle, vmagent, kube-state-metrics, Loki (parallel)..."
     update_health "deploying" "observability-components" ""
 
     kubectl wait --for=condition=ready pod -l app=vmsingle -n flui-control --timeout=${COMPONENT_TIMEOUT}s 2>/dev/null &
@@ -1609,8 +1606,6 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
     PID_KSM=$!
     kubectl wait --for=condition=ready pod -l app=loki -n flui-control --timeout=${COMPONENT_TIMEOUT}s 2>/dev/null &
     PID_LOKI=$!
-    kubectl wait --for=condition=ready pod -l app=grafana -n flui-control --timeout=${COMPONENT_TIMEOUT}s 2>/dev/null &
-    PID_GRAFANA=$!
 
     if wait $PID_VMSINGLE; then log "✅ vmsingle is ready"; else
         error_msg="vmsingle failed to become ready within ${COMPONENT_TIMEOUT}s"
@@ -1631,10 +1626,6 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
     if wait $PID_LOKI; then log "✅ Loki is ready"; else
         error_msg="Loki failed to become ready within ${COMPONENT_TIMEOUT}s"
         update_health "failed" "loki" "$error_msg"; error "$error_msg"
-    fi
-    if wait $PID_GRAFANA; then log "✅ Grafana is ready"; else
-        error_msg="Grafana failed to become ready within ${COMPONENT_TIMEOUT}s"
-        update_health "failed" "grafana" "$error_msg"; error "$error_msg"
     fi
 
     # Re-apply IngressRoutes: K3s may have applied them before Traefik CRDs existed at startup.
@@ -1702,7 +1693,6 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
     log "=========================================="
     log "Service Endpoints"
     log "=========================================="
-    log "Grafana:    cluster-internal only (kubectl port-forward grafana)"
     log "vmsingle:   NodePort 30428 (remote_write receiver, VNet-private)"
     log "PostgreSQL: postgres:5432 — cluster-internal (credentials in flui-system/flui-secrets)"
     log "Redis:      redis:6379 — cluster-internal (password in flui-system/flui-secrets)"

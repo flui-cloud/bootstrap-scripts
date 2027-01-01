@@ -22,8 +22,6 @@
 04d-alertmanager
 05-vmsingle
 06-loki
-07-grafana-datasources
-08-grafana
 09-flui-api
 12-flui-web-config
 10-flui-web

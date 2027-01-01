@@ -65,12 +65,13 @@ Deployed via manifests in `manifests/control/`:
 | `01-namespace.yaml` | Namespace |
 | `02-postgres.yaml` | PostgreSQL |
 | `03-redis.yaml` | Redis |
-| `04-prometheus-config.yaml` | Prometheus configuration |
+| `04-vmagent-config.yaml` | Metrics collector configuration |
 | `04a-kube-state-metrics.yaml` | Kube state metrics |
-| `05-prometheus.yaml` | Prometheus |
+| `04b-vmagent.yaml` | Metrics collector (vmagent) |
+| `04c-vmalert.yaml` | Alert and recording rules |
+| `04d-alertmanager.yaml` | Alertmanager |
+| `05-vmsingle.yaml` | Metrics store (VictoriaMetrics), on a node-local volume |
 | `06-loki.yaml` | Loki (log storage) |
-| `07-grafana-datasources.yaml` | Grafana datasources |
-| `08-grafana.yaml` | Grafana |
 | `09-flui-api.yaml` | Flui API |
 | `10-flui-web.yaml` | Flui Web |
 | `11-zitadel.yaml` | Zitadel (authentication) |
@@ -86,7 +87,7 @@ The scripts expect various environment variables to be set (see individual scrip
 - `INSTANCE_ID`, `INSTANCE_NAME`, `CLOUD_PROVIDER`
 - `CLUSTER_ID`, `CLUSTER_NAME`, `K3S_TOKEN`
 - `K3S_AGENT_TOKEN` (optional): the token workers join with, when it is not `K3S_TOKEN`
-- `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `GRAFANA_PASSWORD`
+- `POSTGRES_PASSWORD`, `REDIS_PASSWORD`
 - `ZITADEL_MASTER_KEY`
 - `INSTALL_FLUI_DNS_WEBHOOK` (optional, default `false`): with `true` a new master also installs Flui's own DNS-01 webhook, beside those of the DNS providers. Flui sets it for the cluster named in its own `FLUI_DNS_WEBHOOK_CLUSTER`. A platform update never adds the webhook, and keeps it up to date where it is
 
