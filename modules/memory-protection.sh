@@ -24,9 +24,8 @@ flui_memory_recipe() {
   else
     kube=$(flui_clamp "$(flui_up $((server / 2)))" 512 1024)
   fi
-  hard=$(flui_clamp "$(flui_up $((total / 12)))" 256 1024)
-  soft=$((hard * 2))
-  [ "$total" -lt 6144 ] && hard=200 && soft=300
+  hard=200
+  soft=300
   system=768
   [ "$total" -lt 8192 ] && system=512
   return 0
