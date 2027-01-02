@@ -345,8 +345,20 @@ EOF
     fi
 }
 
+# Started before this disk is mounted, a database would find an empty folder and
+# begin a new one. K3s waits for it, and does not start without it.
+wait_for_flui_local() {
+    local path="${FLUI_LOCAL_PATH:-/var/lib/flui/local}"
+    local dropins="/etc/systemd/system/$1.service.d"
+    mountpoint -q "$path" 2>/dev/null || return 0
+    mkdir -p "$dropins"
+    printf '[Unit]\nRequiresMountsFor=%s\n' "$path" > "$dropins/20-flui-local.conf"
+    systemctl daemon-reload >>"$LOG_FILE" 2>&1 || true
+}
+
 prepare_flui_local_storage
 enable_flui_local_direct_io
+wait_for_flui_local k3s-agent
 
 # ============================================================
 # STEP 2.4: Wait for the join details (servers bought with the cluster)

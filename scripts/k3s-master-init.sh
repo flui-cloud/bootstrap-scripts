@@ -404,8 +404,20 @@ EOF
     fi
 }
 
+# Started before this disk is mounted, a database would find an empty folder and
+# begin a new one. K3s waits for it, and does not start without it.
+wait_for_flui_local() {
+    local path="${FLUI_LOCAL_PATH:-/var/lib/flui/local}"
+    local dropins="/etc/systemd/system/$1.service.d"
+    mountpoint -q "$path" 2>/dev/null || return 0
+    mkdir -p "$dropins"
+    printf '[Unit]\nRequiresMountsFor=%s\n' "$path" > "$dropins/20-flui-local.conf"
+    systemctl daemon-reload >>"$LOG_FILE" 2>&1 || true
+}
+
 prepare_flui_local_storage
 enable_flui_local_direct_io
+wait_for_flui_local k3s
 
 flui_step 2 "Preparing storage"
 
@@ -1278,6 +1290,20 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
     : "${FLUI_AUTHZ_IMAGE_TAG:=latest}"
     export FLUI_API_IMAGE_TAG FLUI_WEB_IMAGE_TAG FLUI_AUTHZ_IMAGE_TAG
 
+    # Flui's own databases stay on the disk of this server: `local-path` is the
+    # shared volume wherever shared storage is on. A claim keeps the class it was
+    # made with, so a second run of this script asks the cluster first.
+    # No answer is not the same as no claim: a wrong class would stop K3s from
+    # applying the two manifests ever again.
+    database_class_tries=0
+    until FLUI_DATABASE_STORAGE_CLASS=$(kubectl get pvc postgres-data -n flui-system \
+        --ignore-not-found -o jsonpath='{.spec.storageClassName}' 2>>"$LOG_FILE"); do
+        database_class_tries=$((database_class_tries + 1))
+        [ "$database_class_tries" -lt 30 ] || error "Could not read where Flui keeps its databases"
+        sleep 5
+    done
+    export FLUI_DATABASE_STORAGE_CLASS="${FLUI_DATABASE_STORAGE_CLASS:-flui-local}"
+
     # Shared secret between Alertmanager and the API's /webhooks/alerts receiver.
     # Generated here, not by the CLI: both ends live in this cluster, so the token
     # never has to leave it. Reused when it already exists — the two manifests are
@@ -1398,6 +1424,7 @@ if [ "$DEPLOY_OBSERVABILITY_STACK" = "true" ]; then
                 -e "s/\${FLUI_WEB_APEX_HOST}/$FLUI_WEB_APEX_HOST/g" \
                 -e "s/\${NIP_HOSTNAME_TOKEN}/$NIP_HOSTNAME_TOKEN/g" \
                 -e "s/\${FLUI_IMAGE_REGISTRY}/${FLUI_IMAGE_REGISTRY:-}/g" \
+                -e "s/\${FLUI_DATABASE_STORAGE_CLASS}/$FLUI_DATABASE_STORAGE_CLASS/g" \
                 -e "s/\${FLUI_REGISTRY_STORAGE_BACKEND}/${FLUI_REGISTRY_STORAGE_BACKEND:-}/g" \
                 -e "s|\${FLUI_API_IMAGE_TAG}|$FLUI_API_IMAGE_TAG|g" \
                 -e "s|\${FLUI_WEB_IMAGE_TAG}|$FLUI_WEB_IMAGE_TAG|g" \

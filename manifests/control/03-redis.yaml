@@ -42,7 +42,7 @@ spec:
   resources:
     requests:
       storage: 1Gi
-  storageClassName: local-path
+  storageClassName: ${FLUI_DATABASE_STORAGE_CLASS}
 ---
 apiVersion: apps/v1
 kind: Deployment
