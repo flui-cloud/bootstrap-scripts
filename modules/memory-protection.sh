@@ -46,7 +46,7 @@ flui_memory_config() {
 flui_k3s_cleaning() {
   flui_memory_recipe server "$2"
   units=/etc/systemd/system
-  [ -n "$3" ] && units=$3
+  [ "$#" -gt 2 ] && units=$3
   cleaning=$units/$1.service.d/30-flui-memory.conf
   if [ "$total" -lt 8192 ]; then
     mkdir -p "$units/$1.service.d"
