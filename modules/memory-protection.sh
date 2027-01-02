@@ -42,10 +42,24 @@ flui_memory_config() {
   echo '  - "eviction-max-pod-grace-period=30"'
   echo '  - "pod-max-pids=4096"'
 }
+# How often K3s cleans its memory. Read by K3s when it next starts.
+flui_k3s_cleaning() {
+  flui_memory_recipe server "$2"
+  units=/etc/systemd/system
+  [ -n "$3" ] && units=$3
+  cleaning=$units/$1.service.d/30-flui-memory.conf
+  if [ "$total" -lt 8192 ]; then
+    mkdir -p "$units/$1.service.d"
+    printf '[Service]\nEnvironment=GOGC=50\n' > "$cleaning"
+  else
+    rm -f "$cleaning"
+  fi
+}
 # Before K3s is installed, so it starts with the protection.
 flui_write_memory_protection() {
     mkdir -p "$(dirname "$FLUI_MEMORY_PROTECTION_FILE")"
     flui_memory_config "$1" "" > "$FLUI_MEMORY_PROTECTION_FILE"
+    if [ "$1" = server ]; then flui_k3s_cleaning k3s ""; else flui_k3s_cleaning k3s-agent ""; fi
     flui_memory_recipe "$1" ""
     log "Memory protection: K3s keeps $kube MiB, the system $system MiB; pods are evicted below $hard MiB free"
 }
